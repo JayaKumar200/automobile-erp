@@ -1,0 +1,90 @@
+export type SparePartCategory =
+  | 'Braking System'
+  | 'Engine Service'
+  | 'Filters & Fluids'
+  | 'EV Thermal'
+  | 'Suspension'
+  | 'Electrical'
+
+export type StockHealthFilter = 'All' | 'Low Stock' | 'Optimal' | 'Overstock'
+
+export type StockRequestStatus = 'Pending' | 'Approved' | 'Rejected' | 'Transferred'
+
+export interface SparePartRecord {
+  id: string
+  name: string
+  sku: string
+  barcode: string
+  category: SparePartCategory
+  brand: string
+  binLocation: string
+  availableCount: number
+  minCount: number
+  maxCount: number
+  purchasingPrice: number
+  sellingPrice: number
+  lastUpdated: string
+}
+
+export interface SparePartFormValues {
+  name: string
+  sku: string
+  barcode: string
+  category: SparePartCategory
+  brand: string
+  binLocation: string
+  availableCount: string
+  minCount: string
+  maxCount: string
+  purchasingPrice: string
+  sellingPrice: string
+}
+
+export interface StockAdjustmentValues {
+  mode: 'add' | 'deduct'
+  quantity: string
+  minCount: string
+  maxCount: string
+  purchasingPrice: string
+  sellingPrice: string
+  reason: string
+}
+
+export interface StockTransferValues {
+  requestId: string
+  partId: string
+  targetManager: string
+  targetBranch: string
+  quantity: string
+  note: string
+}
+
+export interface StockRequestRecord {
+  id: string
+  requestedBy: string
+  targetBranch: string
+  partId: string
+  partName: string
+  barcode: string
+  requestedQty: number
+  priority: 'Urgent' | 'Standard'
+  reason: string
+  requestedAt: string
+  status: StockRequestStatus
+}
+
+export type TransferStatus = 'Dispatched' | 'In Transit' | 'Received'
+
+export interface StockTransferRecord {
+  id: string
+  transferredAt: string
+  partId: string
+  partName: string
+  barcode: string
+  quantity: number
+  targetManager: string
+  targetBranch: string
+  requestId?: string
+  note: string
+  status: TransferStatus
+}
