@@ -84,7 +84,9 @@ export function RecentJobCardsCard({
                   colSpan={4}
                   className="py-8 text-center text-sm text-muted-foreground"
                 >
-                  No job cards match &ldquo;{searchQuery}&rdquo;.
+                  {query
+                    ? `No job cards match "${searchQuery}".`
+                    : 'No job cards recorded yet.'}
                 </TableCell>
               </TableRow>
             ) : (

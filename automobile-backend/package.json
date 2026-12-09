@@ -10,7 +10,7 @@
     "start": "node src/service.js",
     "dev": "nodemon src/service.js",
     "seed:superadmin": "node src/seedSuperAdmin.js",
-    "test": "node --check src/service.js && node --check src/config/db.js && node --check src/model/user.model.js && node --check src/model/tokenBlacklist.model.js && node --check src/view/auth.view.js && node --check src/controller/auth.controller.js && node --check src/router/auth.router.js && node --check src/seedSuperAdmin.js"
+    "test": "node --check src/service.js && node --check src/config/db.js && node --check src/middleware/auth.middleware.js && node --check src/model/user.model.js && node --check src/model/tokenBlacklist.model.js && node --check src/model/jobCard.model.js && node --check src/view/auth.view.js && node --check src/view/jobCard.view.js && node --check src/controller/auth.controller.js && node --check src/controller/jobCard.controller.js && node --check src/router/auth.router.js && node --check src/router/jobCard.router.js && node --check src/seedSuperAdmin.js"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",

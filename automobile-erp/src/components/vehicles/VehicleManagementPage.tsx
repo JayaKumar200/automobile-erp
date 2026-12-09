@@ -58,7 +58,7 @@ export function VehicleManagementPage({
   const vehicles = controlledVehicles ?? internalVehicles
   const setVehicles = onVehiclesChange ?? setInternalVehicles
   const [selectedVehicleId, setSelectedVehicleId] = useState<string>(
-    vehicles[0]?.id ?? INITIAL_VEHICLES[0].id,
+    vehicles[0]?.id ?? '',
   )
 
   const [searchInput, setSearchInput] = useState('')
