@@ -24,7 +24,6 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
-import { BRANCH_OPTIONS } from '@/data/dashboard-data'
 import { useDebounce } from '@/hooks/use-debounce'
 import type {
   SparePartRecord,
@@ -38,18 +37,14 @@ interface StockTransferPageProps {
   parts: SparePartRecord[]
   requests: StockRequestRecord[]
   transfers: StockTransferRecord[]
+  inventoryManagers?: string[]
+  availableBranches?: string[]
   preselectedRequest?: StockRequestRecord | null
   globalSearchQuery?: string
   onConfirmTransfer: (values: StockTransferValues) => void
   onUpdateTransferStatus: (transferId: string, status: TransferStatus) => void
   onBackToInventory?: () => void
 }
-
-const INVENTORY_MANAGERS = [
-  'Karthik Rao',
-  'Vikash Gupta',
-  'Manish Tiwari',
-]
 
 function getTransferBadgeVariant(status: TransferStatus) {
   switch (status) {
@@ -66,6 +61,8 @@ export function StockTransferPage({
   parts,
   requests,
   transfers,
+  inventoryManagers = [],
+  availableBranches = [],
   preselectedRequest,
   globalSearchQuery = '',
   onConfirmTransfer,
@@ -85,6 +82,14 @@ export function StockTransferPage({
   const debouncedSearch = useDebounce(searchInput, 300)
   const debouncedGlobal = useDebounce(globalSearchQuery, 300)
   const effectiveSearch = (debouncedSearch || debouncedGlobal).trim().toLowerCase()
+
+  const branchOptions = useMemo(() => {
+    const set = new Set<string>([
+      ...availableBranches,
+      ...transfers.map((t) => t.targetBranch).filter(Boolean),
+    ])
+    return Array.from(set)
+  }, [availableBranches, transfers])
 
   const filteredTransfers = useMemo(() => {
     return transfers.filter((item) => {
@@ -189,6 +194,8 @@ export function StockTransferPage({
           key={preselectedRequest?.id ?? 'inline-transfer'}
           parts={parts}
           requests={requests}
+          inventoryManagers={inventoryManagers}
+          availableBranches={branchOptions}
           preselectedRequest={preselectedRequest}
           onCancel={() => setShowDispatchForm(false)}
           onSubmitTransfer={handleDispatchComplete}
@@ -250,7 +257,7 @@ export function StockTransferPage({
               className="h-10 text-sm"
             >
               <option value="All">All Branches</option>
-              {BRANCH_OPTIONS.map((branch) => (
+              {branchOptions.map((branch) => (
                 <option key={branch} value={branch}>
                   {branch}
                 </option>
@@ -379,6 +386,8 @@ export function StockTransferPage({
 interface InlineTransferFormProps {
   parts: SparePartRecord[]
   requests: StockRequestRecord[]
+  inventoryManagers: string[]
+  availableBranches: string[]
   preselectedRequest?: StockRequestRecord | null
   onCancel: () => void
   onSubmitTransfer: (values: StockTransferValues) => void
@@ -387,6 +396,8 @@ interface InlineTransferFormProps {
 function InlineTransferForm({
   parts,
   requests,
+  inventoryManagers,
+  availableBranches,
   preselectedRequest,
   onCancel,
   onSubmitTransfer,
@@ -400,8 +411,9 @@ function InlineTransferForm({
     partId: preselectedRequest?.partId ?? parts[0]?.id ?? '',
     targetManager:
       preselectedRequest?.requestedBy.replace(/\s*\(.*?\)\s*$/, '') ??
-      INVENTORY_MANAGERS[0],
-    targetBranch: preselectedRequest?.targetBranch ?? BRANCH_OPTIONS[0],
+      inventoryManagers[0] ??
+      '',
+    targetBranch: preselectedRequest?.targetBranch ?? availableBranches[0] ?? '',
     quantity: preselectedRequest ? String(preselectedRequest.requestedQty) : '1',
     note: preselectedRequest?.reason ?? '',
   })
@@ -437,6 +449,10 @@ function InlineTransferForm({
 
     if (!values.partId) {
       setError('Select a spare part to transfer.')
+      return
+    }
+    if (!values.targetManager.trim() || !values.targetBranch.trim()) {
+      setError('Inventory manager and destination store are required.')
       return
     }
     if (transferQty <= 0) {
@@ -524,38 +540,40 @@ function InlineTransferForm({
 
             <div className="space-y-1.5">
               <Label htmlFor="st-mgr">Inventory Manager</Label>
-              <SelectField
+              <Input
                 id="st-mgr"
+                list="st-mgr-list"
+                placeholder="Enter inventory manager name"
                 value={values.targetManager}
                 onChange={(e) =>
                   setValues((p) => ({ ...p, targetManager: e.target.value }))
                 }
                 disabled={isSubmitting}
-              >
-                {INVENTORY_MANAGERS.map((mgr) => (
-                  <option key={mgr} value={mgr}>
-                    {mgr}
-                  </option>
+              />
+              <datalist id="st-mgr-list">
+                {inventoryManagers.map((mgr) => (
+                  <option key={mgr} value={mgr} />
                 ))}
-              </SelectField>
+              </datalist>
             </div>
 
             <div className="space-y-1.5">
               <Label htmlFor="st-branch">Destination Store</Label>
-              <SelectField
+              <Input
                 id="st-branch"
+                list="st-branch-list"
+                placeholder="Enter destination branch"
                 value={values.targetBranch}
                 onChange={(e) =>
                   setValues((p) => ({ ...p, targetBranch: e.target.value }))
                 }
                 disabled={isSubmitting}
-              >
-                {BRANCH_OPTIONS.map((b) => (
-                  <option key={b} value={b}>
-                    {b}
-                  </option>
+              />
+              <datalist id="st-branch-list">
+                {availableBranches.map((b) => (
+                  <option key={b} value={b} />
                 ))}
-              </SelectField>
+              </datalist>
             </div>
 
             <div className="space-y-1.5">

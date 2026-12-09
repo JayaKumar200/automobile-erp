@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { format } from 'date-fns'
 import { CheckCircle2, Plus } from 'lucide-react'
 import type { DateRange } from 'react-day-picker'
@@ -23,36 +23,38 @@ import { VehicleManagementPage } from '@/components/vehicles/VehicleManagementPa
 import { Button } from '@/components/ui/button'
 import { DateRangePicker } from '@/components/ui/date-range-picker'
 import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar'
-import {
-  BRANCH_OPTIONS,
-  DEFAULT_SIDEBAR_NAV_GROUPS,
-  KPI_STATS_BY_RANGE,
-  LOW_STOCK_ALERTS,
-  MONTHLY_REVENUE_DATA,
-  RECENT_INVOICES,
-  RECENT_JOB_CARDS,
-  SALES_EXPENSES_DATA,
-  TODAYS_APPOINTMENTS,
-} from '@/data/dashboard-data'
 import { INITIAL_CUSTOMERS } from '@/data/crm-customers-data'
+import { DEFAULT_SIDEBAR_NAV_GROUPS } from '@/data/dashboard-data'
+import { INITIAL_INVOICES } from '@/data/invoices-data'
+import { INITIAL_OFFICE_SETTINGS } from '@/data/settings-data'
 import {
   INITIAL_SPARE_PARTS,
   INITIAL_STOCK_REQUESTS,
   INITIAL_STOCK_TRANSFERS,
 } from '@/data/spare-parts-data'
-import { INITIAL_OFFICE_SETTINGS } from '@/data/settings-data'
 import { DEFAULT_ROLES, INITIAL_ERP_USERS } from '@/data/users-data'
 import { INITIAL_VEHICLES } from '@/data/vehicles-data'
+import {
+  computeDashboardKpis,
+  computeMonthlyRevenueSeries,
+  computeSalesExpensesSeries,
+  deriveLowStockAlerts,
+  deriveRecentInvoices,
+  deriveRecentJobCards,
+  deriveTodaysAppointments,
+} from '@/lib/dashboard-analytics'
+import { formatDateTime, formatShortDate } from '@/lib/date-utils'
+import {
+  ERP_STORAGE_KEYS,
+  loadStoredList,
+  loadStoredObject,
+  saveStoredList,
+  saveStoredObject,
+} from '@/lib/erp-storage'
 import type { CustomerRecord } from '@/types/crm'
 import type { NavGroup, TimeRangeKey } from '@/types/dashboard'
+import type { InvoiceRecord } from '@/types/invoices'
 import type { OfficeSettings } from '@/types/settings'
-import type { VehicleRecord } from '@/types/vehicles'
-import type {
-  ErpUserFormValues,
-  ErpUserRecord,
-  RoleFormValues,
-  RoleRecord,
-} from '@/types/users'
 import type {
   SparePartFormValues,
   SparePartRecord,
@@ -62,10 +64,18 @@ import type {
   StockTransferValues,
   TransferStatus,
 } from '@/types/spare-parts'
+import type {
+  ErpUserFormValues,
+  ErpUserRecord,
+  RoleFormValues,
+  RoleRecord,
+} from '@/types/users'
+import type { VehicleRecord } from '@/types/vehicles'
 
 interface DashboardPageProps {
   user: AuthenticatedUser
   onSignOut: () => void
+  isSigningOut?: boolean
   navGroups?: NavGroup[]
 }
 
@@ -78,39 +88,143 @@ const PRESET_RANGES: Array<{ key: Exclude<TimeRangeKey, 'custom'>; label: string
 export function DashboardPage({
   user,
   onSignOut,
+  isSigningOut = false,
   navGroups = DEFAULT_SIDEBAR_NAV_GROUPS,
 }: DashboardPageProps) {
   const [activeNavId, setActiveNavId] = useState('dashboard')
-  const [selectedBranch] = useState<string>(BRANCH_OPTIONS[0])
   const [timeRange, setTimeRange] = useState<TimeRangeKey>('month')
-  const [customDateRange, setCustomDateRange] = useState<DateRange | undefined>({
-    from: new Date(2026, 11, 1),
-    to: new Date(2026, 11, 15),
+  const [customDateRange, setCustomDateRange] = useState<DateRange | undefined>(() => {
+    const now = new Date()
+    return {
+      from: new Date(now.getFullYear(), now.getMonth(), 1),
+      to: now,
+    }
   })
   const [searchQuery, setSearchQuery] = useState('')
   const [actionNotice, setActionNotice] = useState<string | null>(null)
 
-  // Shared inventory & stock transfer state
-  const [parts, setParts] = useState<SparePartRecord[]>(INITIAL_SPARE_PARTS)
-  const [stockRequests, setStockRequests] = useState<StockRequestRecord[]>(
-    INITIAL_STOCK_REQUESTS,
+  // Dynamic persistent ERP state
+  const [customers, setCustomers] = useState<CustomerRecord[]>(() =>
+    loadStoredList(ERP_STORAGE_KEYS.customers, INITIAL_CUSTOMERS),
   )
-  const [stockTransfers, setStockTransfers] = useState<StockTransferRecord[]>(
-    INITIAL_STOCK_TRANSFERS,
+  const [vehicles, setVehicles] = useState<VehicleRecord[]>(() =>
+    loadStoredList(ERP_STORAGE_KEYS.vehicles, INITIAL_VEHICLES),
+  )
+  const [parts, setParts] = useState<SparePartRecord[]>(() =>
+    loadStoredList(ERP_STORAGE_KEYS.parts, INITIAL_SPARE_PARTS),
+  )
+  const [stockRequests, setStockRequests] = useState<StockRequestRecord[]>(() =>
+    loadStoredList(ERP_STORAGE_KEYS.stockRequests, INITIAL_STOCK_REQUESTS),
+  )
+  const [stockTransfers, setStockTransfers] = useState<StockTransferRecord[]>(() =>
+    loadStoredList(ERP_STORAGE_KEYS.stockTransfers, INITIAL_STOCK_TRANSFERS),
+  )
+  const [invoices, setInvoices] = useState<InvoiceRecord[]>(() =>
+    loadStoredList(ERP_STORAGE_KEYS.invoices, INITIAL_INVOICES),
+  )
+  const [roles, setRoles] = useState<RoleRecord[]>(() =>
+    loadStoredList(ERP_STORAGE_KEYS.roles, DEFAULT_ROLES),
+  )
+  const [erpUsers, setErpUsers] = useState<ErpUserRecord[]>(() =>
+    loadStoredList(ERP_STORAGE_KEYS.users, INITIAL_ERP_USERS),
+  )
+  const [officeSettings, setOfficeSettings] = useState<OfficeSettings>(() =>
+    loadStoredObject(ERP_STORAGE_KEYS.settings, INITIAL_OFFICE_SETTINGS),
   )
   const [preselectedTransferReq, setPreselectedTransferReq] =
     useState<StockRequestRecord | null>(null)
 
-  // Shared CRM customers, vehicles, roles, users & settings
-  const [customers, setCustomers] = useState<CustomerRecord[]>(INITIAL_CUSTOMERS)
-  const [vehicles, setVehicles] = useState<VehicleRecord[]>(INITIAL_VEHICLES)
-  const [roles, setRoles] = useState<RoleRecord[]>(DEFAULT_ROLES)
-  const [erpUsers, setErpUsers] = useState<ErpUserRecord[]>(INITIAL_ERP_USERS)
-  const [officeSettings, setOfficeSettings] = useState<OfficeSettings>(
-    INITIAL_OFFICE_SETTINGS,
+  useEffect(() => {
+    saveStoredList(ERP_STORAGE_KEYS.customers, customers)
+  }, [customers])
+  useEffect(() => {
+    saveStoredList(ERP_STORAGE_KEYS.vehicles, vehicles)
+  }, [vehicles])
+  useEffect(() => {
+    saveStoredList(ERP_STORAGE_KEYS.parts, parts)
+  }, [parts])
+  useEffect(() => {
+    saveStoredList(ERP_STORAGE_KEYS.stockRequests, stockRequests)
+  }, [stockRequests])
+  useEffect(() => {
+    saveStoredList(ERP_STORAGE_KEYS.stockTransfers, stockTransfers)
+  }, [stockTransfers])
+  useEffect(() => {
+    saveStoredList(ERP_STORAGE_KEYS.invoices, invoices)
+  }, [invoices])
+  useEffect(() => {
+    saveStoredList(ERP_STORAGE_KEYS.roles, roles)
+  }, [roles])
+  useEffect(() => {
+    saveStoredList(ERP_STORAGE_KEYS.users, erpUsers)
+  }, [erpUsers])
+  useEffect(() => {
+    saveStoredObject(ERP_STORAGE_KEYS.settings, officeSettings)
+  }, [officeSettings])
+
+  // Dynamic derived lists & analytics
+  const availableBranches = useMemo(() => {
+    const set = new Set<string>(
+      [
+        officeSettings.officeName,
+        user.branch,
+        ...erpUsers.map((u) => u.branch),
+        ...invoices.map((inv) => inv.branchName),
+        ...stockTransfers.map((trf) => trf.targetBranch),
+      ].filter((b): b is string => Boolean(b && b.trim())),
+    )
+    return Array.from(set)
+  }, [officeSettings.officeName, user.branch, erpUsers, invoices, stockTransfers])
+
+  const inventoryManagers = useMemo(() => {
+    const managers = erpUsers
+      .filter((u) => u.role === 'Inventory Manager' && u.status === 'Active')
+      .map((u) => u.name)
+    return Array.from(new Set(managers))
+  }, [erpUsers])
+
+  const activeBranchLabel =
+    officeSettings.officeName || user.branch || 'All Service Centers'
+
+  const kpiStats = useMemo(
+    () =>
+      computeDashboardKpis({
+        customers,
+        vehicles,
+        parts,
+        invoices,
+        timeRange,
+        customDateRange,
+      }),
+    [customers, vehicles, parts, invoices, timeRange, customDateRange],
   )
 
-  const kpiStats = KPI_STATS_BY_RANGE[timeRange]
+  const monthlyRevenueSeries = useMemo(
+    () => computeMonthlyRevenueSeries(invoices),
+    [invoices],
+  )
+  const salesExpensesSeries = useMemo(
+    () => computeSalesExpensesSeries(invoices, parts),
+    [invoices, parts],
+  )
+  const recentJobCards = useMemo(() => deriveRecentJobCards(vehicles), [vehicles])
+  const todaysAppointments = useMemo(
+    () => deriveTodaysAppointments(vehicles, stockRequests),
+    [vehicles, stockRequests],
+  )
+  const recentInvoices = useMemo(() => deriveRecentInvoices(invoices), [invoices])
+  const lowStockAlerts = useMemo(() => deriveLowStockAlerts(parts), [parts])
+
+  const notificationCount = useMemo(() => {
+    const pendingRequests = stockRequests.filter(
+      (r) => r.status === 'Pending',
+    ).length
+    const unpaidInvoices = invoices.filter(
+      (inv) =>
+        inv.paymentStatus !== 'Draft' && inv.totalAmount - inv.paidAmount > 0,
+    ).length
+    return lowStockAlerts.length + pendingRequests + unpaidInvoices
+  }, [lowStockAlerts.length, stockRequests, invoices])
 
   const activeRangeSummary =
     timeRange === 'custom' && customDateRange?.from
@@ -119,13 +233,14 @@ export function DashboardPage({
         : format(customDateRange.from, 'LLL dd, y')
       : null
 
-  const triggerAction = (label: string) => {
-    setActionNotice(`${label} opened for ${selectedBranch}.`)
-  }
-
   const handleAddSparePart = (values: SparePartFormValues): SparePartRecord => {
+    const nextNum =
+      parts.reduce((max, p) => {
+        const n = Number(p.id.replace(/\D/g, ''))
+        return Number.isNaN(n) ? max : Math.max(max, n)
+      }, 500) + 1
     const newPart: SparePartRecord = {
-      id: `PRT-${500 + parts.length + 1}`,
+      id: `PRT-${nextNum}`,
       name: values.name,
       sku: values.sku,
       barcode: values.barcode,
@@ -137,7 +252,7 @@ export function DashboardPage({
       maxCount: Number(values.maxCount),
       purchasingPrice: Number(values.purchasingPrice),
       sellingPrice: Number(values.sellingPrice),
-      lastUpdated: 'Today',
+      lastUpdated: formatShortDate(),
     }
     setParts((prev) => [newPart, ...prev])
     return newPart
@@ -162,7 +277,7 @@ export function DashboardPage({
           maxCount: Number(values.maxCount),
           purchasingPrice: Number(values.purchasingPrice),
           sellingPrice: Number(values.sellingPrice),
-          lastUpdated: 'Today',
+          lastUpdated: formatShortDate(),
         }
       }),
     )
@@ -190,7 +305,7 @@ export function DashboardPage({
           ? {
               ...p,
               availableCount: Math.max(0, p.availableCount - qty),
-              lastUpdated: 'Today',
+              lastUpdated: formatShortDate(),
             }
           : p,
       ),
@@ -212,7 +327,7 @@ export function DashboardPage({
 
     const newTransfer: StockTransferRecord = {
       id: `TRF-${nextNum}`,
-      transferredAt: '02 Dec 2026 · Just now',
+      transferredAt: formatDateTime(),
       partId: values.partId,
       partName: part?.name ?? 'Spare Part',
       barcode: part?.barcode ?? '',
@@ -264,7 +379,7 @@ export function DashboardPage({
       description: values.description,
       isDefault: false,
       modules: values.modules,
-      createdAt: 'Today',
+      createdAt: formatShortDate(),
     }
     setRoles((prev) => [...prev, newRole])
   }
@@ -305,7 +420,7 @@ export function DashboardPage({
           branch: values.branch,
           status: values.status,
           allowedModules: values.allowedModules,
-          createdAt: 'Today',
+          createdAt: formatShortDate(),
         }
       )
     }
@@ -324,7 +439,7 @@ export function DashboardPage({
       branch: values.branch,
       status: values.status,
       allowedModules: values.allowedModules,
-      createdAt: '02 Dec 2026',
+      createdAt: formatShortDate(),
     }
     setErpUsers((prev) => [newUser, ...prev])
     return newUser
@@ -347,13 +462,16 @@ export function DashboardPage({
         brandTagline={officeSettings.tagline}
         logoUrl={officeSettings.logoUrl}
         profileImageUrl={officeSettings.profileImageUrl}
+        notificationCount={notificationCount}
         onSignOut={onSignOut}
+        isSigningOut={isSigningOut}
       />
 
       <SidebarInset>
         <DashboardHeader
           userName={user.name}
           profileImageUrl={officeSettings.profileImageUrl}
+          notificationCount={notificationCount}
           searchQuery={searchQuery}
           onSearchChange={setSearchQuery}
         />
@@ -369,6 +487,7 @@ export function DashboardPage({
             <UsersManagementPage
               users={erpUsers}
               roles={roles}
+              branchSuggestions={availableBranches}
               globalSearchQuery={searchQuery}
               onSaveUser={handleSaveUser}
             />
@@ -390,6 +509,9 @@ export function DashboardPage({
               customers={customers}
               vehicles={vehicles}
               officeSettings={officeSettings}
+              invoices={invoices}
+              onInvoicesChange={setInvoices}
+              availableBranches={availableBranches}
               globalSearchQuery={searchQuery}
             />
           ) : activeNavId === 'inventory' ? (
@@ -411,6 +533,8 @@ export function DashboardPage({
               parts={parts}
               requests={stockRequests}
               transfers={stockTransfers}
+              inventoryManagers={inventoryManagers}
+              availableBranches={availableBranches}
               preselectedRequest={preselectedTransferReq}
               globalSearchQuery={searchQuery}
               onConfirmTransfer={handleConfirmTransfer}
@@ -435,7 +559,7 @@ export function DashboardPage({
                   </h1>
                   <p className="mt-0.5 text-sm text-muted-foreground">
                     Workshop throughput, revenue, and branch inventory for{' '}
-                    {selectedBranch}
+                    {activeBranchLabel}
                     {activeRangeSummary ? ` (${activeRangeSummary})` : ''}.
                   </p>
                 </div>
@@ -472,11 +596,11 @@ export function DashboardPage({
                   <Button
                     type="button"
                     size="sm"
-                    onClick={() => triggerAction('New Job Card')}
+                    onClick={() => setActiveNavId('vehicles')}
                     className="bg-[#175441] font-medium text-white hover:bg-[#114233]"
                   >
                     <Plus className="size-4" aria-hidden="true" />
-                    New Job Card
+                    Register Vehicle
                   </Button>
                 </div>
               </div>
@@ -518,8 +642,8 @@ export function DashboardPage({
                 aria-label="Revenue and expense analytics"
                 className="grid grid-cols-1 gap-5 xl:grid-cols-[1.35fr_1fr]"
               >
-                <MonthlyRevenueChartCard data={MONTHLY_REVENUE_DATA} />
-                <SalesVsExpensesChartCard data={SALES_EXPENSES_DATA} />
+                <MonthlyRevenueChartCard data={monthlyRevenueSeries} />
+                <SalesVsExpensesChartCard data={salesExpensesSeries} />
               </section>
 
               <section
@@ -527,13 +651,13 @@ export function DashboardPage({
                 className="grid grid-cols-1 gap-5 xl:grid-cols-[1.35fr_1fr]"
               >
                 <RecentJobCardsCard
-                  records={RECENT_JOB_CARDS}
+                  records={recentJobCards}
                   searchQuery={searchQuery}
-                  onViewAll={() => triggerAction('All Job Cards')}
+                  onViewAll={() => setActiveNavId('vehicles')}
                 />
                 <TodaysAppointmentsCard
-                  appointments={TODAYS_APPOINTMENTS}
-                  onOpenSchedule={() => triggerAction('Appointments Schedule')}
+                  appointments={todaysAppointments}
+                  onOpenSchedule={() => setActiveNavId('vehicles')}
                 />
               </section>
 
@@ -542,12 +666,12 @@ export function DashboardPage({
                 className="grid grid-cols-1 gap-5 lg:grid-cols-2"
               >
                 <RecentInvoicesCard
-                  invoices={RECENT_INVOICES}
-                  onOpenBilling={() => triggerAction('Invoices & Billing')}
+                  invoices={recentInvoices}
+                  onOpenBilling={() => setActiveNavId('invoices')}
                 />
                 <LowStockAlertsCard
-                  items={LOW_STOCK_ALERTS}
-                  onReorderAll={() => triggerAction('Bulk Spare Parts Reorder')}
+                  items={lowStockAlerts}
+                  onReorderAll={() => setActiveNavId('inventory')}
                 />
               </section>
             </>
@@ -555,7 +679,7 @@ export function DashboardPage({
         </div>
 
         <footer className="border-t border-border bg-card px-6 py-3.5 text-center text-xs text-muted-foreground sm:text-left">
-          &copy; {new Date().getFullYear()} Automobile ERP. All rights reserved.
+          &copy; {new Date().getFullYear()} {officeSettings.organizationName}. All rights reserved.
         </footer>
       </SidebarInset>
     </SidebarProvider>

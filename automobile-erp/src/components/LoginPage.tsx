@@ -21,13 +21,16 @@ import {
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Spinner } from '@/components/ui/spinner'
+import { loginApi, saveAuthSession } from '@/lib/auth-api'
 import { cn } from '@/lib/utils'
 
 export interface AuthenticatedUser {
+  id?: string
   name: string
   role: string
   email: string
   branch: string
+  token?: string
 }
 
 interface LoginPageProps {
@@ -113,6 +116,7 @@ export function LoginPage({ onLoginSuccess }: LoginPageProps) {
     password: false,
   })
   const [errors, setErrors] = useState<LoginErrors>({})
+  const [apiError, setApiError] = useState('')
   const [isSubmitting, setIsSubmitting] = useState(false)
 
   // Forgot password state
@@ -128,6 +132,7 @@ export function LoginPage({ onLoginSuccess }: LoginPageProps) {
 
   const handleEmailChange = (value: string) => {
     setEmail(value)
+    setApiError('')
     if (touched.email) {
       setErrors((prev) => ({ ...prev, email: validateEmail(value) }))
     }
@@ -135,6 +140,7 @@ export function LoginPage({ onLoginSuccess }: LoginPageProps) {
 
   const handlePasswordChange = (value: string) => {
     setPassword(value)
+    setApiError('')
     if (touched.password) {
       setErrors((prev) => ({ ...prev, password: validatePassword(value) }))
     }
@@ -151,13 +157,14 @@ export function LoginPage({ onLoginSuccess }: LoginPageProps) {
     }))
   }
 
-  const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
 
     const emailError = validateEmail(email)
     const passwordError = validatePassword(password)
     setTouched({ email: true, password: true })
     setErrors({ email: emailError, password: passwordError })
+    setApiError('')
 
     if (emailError || passwordError) {
       return
@@ -166,15 +173,26 @@ export function LoginPage({ onLoginSuccess }: LoginPageProps) {
     const trimmedEmail = email.trim()
     setIsSubmitting(true)
 
-    window.setTimeout(() => {
-      setIsSubmitting(false)
+    try {
+      const session = await loginApi(trimmedEmail, password)
+      saveAuthSession(session)
       onLoginSuccess({
-        name: trimmedEmail.split('@')[0],
-        role: 'Service Center Operator',
-        email: trimmedEmail,
-        branch: 'Main Service Center',
+        id: session.user.id,
+        name: session.user.name,
+        role: session.user.role,
+        email: session.user.email,
+        branch: session.user.branch,
+        token: session.token,
       })
-    }, 900)
+    } catch (err) {
+      const message =
+        err instanceof Error
+          ? err.message
+          : 'Unable to sign in. Please try again.'
+      setApiError(message)
+    } finally {
+      setIsSubmitting(false)
+    }
   }
 
   const handleResetEmailChange = (value: string) => {
@@ -317,6 +335,19 @@ export function LoginPage({ onLoginSuccess }: LoginPageProps) {
 
                 <CardContent className="px-7 pb-7">
                   <form className="space-y-5" onSubmit={handleSubmit} noValidate>
+                    {apiError && (
+                      <div
+                        role="alert"
+                        className="flex items-start gap-2 rounded-md border border-rose-200 bg-rose-50 px-3 py-2.5 text-xs font-medium text-rose-800"
+                      >
+                        <AlertCircle
+                          className="mt-0.5 size-4 shrink-0 text-rose-700"
+                          aria-hidden="true"
+                        />
+                        <span>{apiError}</span>
+                      </div>
+                    )}
+
                     <div className="space-y-2">
                       <Label htmlFor="login-email">Email</Label>
                       <div className="relative flex items-center">

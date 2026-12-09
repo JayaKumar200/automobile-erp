@@ -1,13 +1,16 @@
 {
   "name": "automobile-backend",
   "version": "1.0.0",
-  "description": "",
+  "description": "Automobile ERP Authentication Backend (MVC - Login & Logout)",
   "license": "ISC",
   "author": "",
   "type": "commonjs",
-  "main": "index.js",
+  "main": "src/service.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "start": "node src/service.js",
+    "dev": "nodemon src/service.js",
+    "seed:superadmin": "node src/seedSuperAdmin.js",
+    "test": "node --check src/service.js && node --check src/config/db.js && node --check src/model/user.model.js && node --check src/model/tokenBlacklist.model.js && node --check src/view/auth.view.js && node --check src/controller/auth.controller.js && node --check src/router/auth.router.js && node --check src/seedSuperAdmin.js"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",
@@ -15,7 +18,7 @@
     "dotenv": "^18.0.10",
     "express": "^5.3.0",
     "jsonwebtoken": "^9.0.3",
-    "mongoose": "^9.13.1",
+    "mongoose": "^9.13.3",
     "nodemon": "^3.1.14"
   }
 }
