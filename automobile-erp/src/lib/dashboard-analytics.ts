@@ -22,6 +22,7 @@ import type {
   TimeRangeKey,
 } from '@/types/dashboard'
 import type { InvoiceRecord } from '@/types/invoices'
+import type { JobCardItem } from '@/types/job-cards'
 import type { SparePartRecord, StockRequestRecord } from '@/types/spare-parts'
 import type { VehicleRecord } from '@/types/vehicles'
 
@@ -79,14 +80,14 @@ function isInvoiceInTimeRange(
 
 export function computeDashboardKpis({
   customers,
-  vehicles,
+  jobCards = [],
   parts,
   invoices,
   timeRange,
   customDateRange,
 }: {
   customers: CustomerRecord[]
-  vehicles: VehicleRecord[]
+  jobCards?: JobCardItem[]
   parts: SparePartRecord[]
   invoices: InvoiceRecord[]
   timeRange: TimeRangeKey
@@ -111,12 +112,18 @@ export function computeDashboardKpis({
     0,
   )
 
-  const totalServiceJobs = vehicles.length
-  const pendingJobCards = vehicles.filter(
-    (v) => v.serviceStatus !== 'Ready',
+  const activeJobs = jobCards.filter((jc) => jc.status !== 'Cancelled')
+  const totalServiceJobs = activeJobs.length
+  const inServiceCount = activeJobs.filter(
+    (jc) => jc.status === 'In Service',
   ).length
-  const completedServices = vehicles.filter(
-    (v) => v.serviceStatus === 'Ready',
+  const pendingJobCards = activeJobs.filter(
+    (jc) =>
+      jc.status !== 'Completed' && jc.status !== 'Ready for Delivery',
+  ).length
+  const completedServices = activeJobs.filter(
+    (jc) =>
+      jc.status === 'Completed' || jc.status === 'Ready for Delivery',
   ).length
 
   const vipCustomers = customers.filter((c) => c.status === 'VIP').length
@@ -157,7 +164,7 @@ export function computeDashboardKpis({
       id: 'total-service-jobs',
       title: 'Total Service Jobs',
       value: String(totalServiceJobs),
-      badgeText: `${vehicles.filter((v) => v.serviceStatus === 'In Service').length} active`,
+      badgeText: `${inServiceCount} active`,
       tone: 'info',
       icon: Wrench,
     },
@@ -275,19 +282,19 @@ export function computeSalesExpensesSeries(
 }
 
 export function deriveRecentJobCards(
-  vehicles: VehicleRecord[],
+  jobCards: JobCardItem[],
 ): JobCardRecord[] {
-  return vehicles.slice(0, 5).map((v) => ({
-    id: v.timeline[0]?.jobCardNo ?? v.regNo,
-    vehicle: v.model,
-    customer: v.ownerName,
+  return jobCards.slice(0, 5).map((jc) => ({
+    id: jc.jobCardNumber,
+    vehicle: `${jc.vehicleRegNo} · ${jc.vehicleModel}`,
+    customer: jc.customerName,
     status:
-      v.serviceStatus === 'Ready'
+      jc.status === 'Completed' || jc.status === 'Ready for Delivery'
         ? 'Completed'
-        : v.serviceStatus === 'Inspection'
+        : jc.status === 'Pending Approval' || jc.status === 'Parts Waiting'
           ? 'Pending Approval'
           : 'In Service',
-    estimateInr: 0,
+    estimateInr: jc.estimatedCost,
   }))
 }
 

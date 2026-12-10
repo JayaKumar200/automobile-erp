@@ -10,6 +10,7 @@ const cors = require('cors');
 
 const { connectDB } = require('./config/db');
 const authRouter = require('./router/auth.router');
+const jobCardRouter = require('./router/jobCard.router');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -31,6 +32,7 @@ app.get('/', (req, res) => {
 });
 
 app.use('/api/auth', authRouter);
+app.use('/api/job-cards', jobCardRouter);
 
 async function startServer() {
   try {

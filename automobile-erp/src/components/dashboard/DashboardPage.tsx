@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { format } from 'date-fns'
 import { CheckCircle2, Plus } from 'lucide-react'
 import type { DateRange } from 'react-day-picker'
@@ -16,6 +16,7 @@ import { TodaysAppointmentsCard } from '@/components/dashboard/TodaysAppointment
 import { SparePartsInventoryPage } from '@/components/inventory/SparePartsInventoryPage'
 import { StockTransferPage } from '@/components/inventory/StockTransferPage'
 import { InvoicesBillingPage } from '@/components/invoices/InvoicesBillingPage'
+import { JobCardsPage } from '@/components/job-cards/JobCardsPage'
 import { RoleManagementPage } from '@/components/roles/RoleManagementPage'
 import { SettingsPage } from '@/components/settings/SettingsPage'
 import { UsersManagementPage } from '@/components/users/UsersManagementPage'
@@ -51,9 +52,21 @@ import {
   saveStoredList,
   saveStoredObject,
 } from '@/lib/erp-storage'
+import {
+  createJobCardApi,
+  deleteJobCardApi,
+  fetchJobCardsApi,
+  updateJobCardApi,
+  updateJobCardStatusApi,
+} from '@/lib/job-cards-api'
 import type { CustomerRecord } from '@/types/crm'
 import type { NavGroup, TimeRangeKey } from '@/types/dashboard'
 import type { InvoiceRecord } from '@/types/invoices'
+import type {
+  JobCardFormValues,
+  JobCardItem,
+  JobCardWorkflowStatus,
+} from '@/types/job-cards'
 import type { OfficeSettings } from '@/types/settings'
 import type {
   SparePartFormValues,
@@ -131,8 +144,53 @@ export function DashboardPage({
   const [officeSettings, setOfficeSettings] = useState<OfficeSettings>(() =>
     loadStoredObject(ERP_STORAGE_KEYS.settings, INITIAL_OFFICE_SETTINGS),
   )
+  const [jobCards, setJobCards] = useState<JobCardItem[]>([])
+  const [jobCardsLoading, setJobCardsLoading] = useState(true)
+  const [jobCardsError, setJobCardsError] = useState<string | null>(null)
   const [preselectedTransferReq, setPreselectedTransferReq] =
     useState<StockRequestRecord | null>(null)
+
+  const refreshJobCards = useCallback(async () => {
+    setJobCardsLoading(true)
+    setJobCardsError(null)
+    try {
+      const data = await fetchJobCardsApi({ limit: 100 }, user.token)
+      setJobCards(data.jobCards)
+    } catch (error) {
+      setJobCardsError(
+        error instanceof Error
+          ? error.message
+          : 'Failed to load job cards from backend.',
+      )
+    } finally {
+      setJobCardsLoading(false)
+    }
+  }, [user.token])
+
+  useEffect(() => {
+    let cancelled = false
+    fetchJobCardsApi({ limit: 100 }, user.token)
+      .then((data) => {
+        if (cancelled) return
+        setJobCards(data.jobCards)
+        setJobCardsError(null)
+      })
+      .catch((error: unknown) => {
+        if (cancelled) return
+        setJobCardsError(
+          error instanceof Error
+            ? error.message
+            : 'Failed to load job cards from backend.',
+        )
+      })
+      .finally(() => {
+        if (!cancelled) setJobCardsLoading(false)
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [user.token])
 
   useEffect(() => {
     saveStoredList(ERP_STORAGE_KEYS.customers, customers)
@@ -170,11 +228,19 @@ export function DashboardPage({
         user.branch,
         ...erpUsers.map((u) => u.branch),
         ...invoices.map((inv) => inv.branchName),
+        ...jobCards.map((jc) => jc.branchName),
         ...stockTransfers.map((trf) => trf.targetBranch),
       ].filter((b): b is string => Boolean(b && b.trim())),
     )
     return Array.from(set)
-  }, [officeSettings.officeName, user.branch, erpUsers, invoices, stockTransfers])
+  }, [
+    officeSettings.officeName,
+    user.branch,
+    erpUsers,
+    invoices,
+    jobCards,
+    stockTransfers,
+  ])
 
   const inventoryManagers = useMemo(() => {
     const managers = erpUsers
@@ -190,13 +256,13 @@ export function DashboardPage({
     () =>
       computeDashboardKpis({
         customers,
-        vehicles,
+        jobCards,
         parts,
         invoices,
         timeRange,
         customDateRange,
       }),
-    [customers, vehicles, parts, invoices, timeRange, customDateRange],
+    [customers, jobCards, parts, invoices, timeRange, customDateRange],
   )
 
   const monthlyRevenueSeries = useMemo(
@@ -207,7 +273,7 @@ export function DashboardPage({
     () => computeSalesExpensesSeries(invoices, parts),
     [invoices, parts],
   )
-  const recentJobCards = useMemo(() => deriveRecentJobCards(vehicles), [vehicles])
+  const recentJobCards = useMemo(() => deriveRecentJobCards(jobCards), [jobCards])
   const todaysAppointments = useMemo(
     () => deriveTodaysAppointments(vehicles, stockRequests),
     [vehicles, stockRequests],
@@ -232,6 +298,37 @@ export function DashboardPage({
         ? `${format(customDateRange.from, 'LLL dd, y')} – ${format(customDateRange.to, 'LLL dd, y')}`
         : format(customDateRange.from, 'LLL dd, y')
       : null
+
+  const handleCreateJobCard = async (
+    values: JobCardFormValues,
+  ): Promise<JobCardItem> => {
+    const { jobCard } = await createJobCardApi(values, user.token)
+    setJobCards((prev) => [jobCard, ...prev])
+    return jobCard
+  }
+
+  const handleUpdateJobCard = async (
+    id: string,
+    values: JobCardFormValues,
+  ): Promise<JobCardItem> => {
+    const { jobCard } = await updateJobCardApi(id, values, user.token)
+    setJobCards((prev) => prev.map((item) => (item.id === id ? jobCard : item)))
+    return jobCard
+  }
+
+  const handleUpdateJobCardStatus = async (
+    id: string,
+    status: JobCardWorkflowStatus,
+  ): Promise<JobCardItem> => {
+    const { jobCard } = await updateJobCardStatusApi(id, status, user.token)
+    setJobCards((prev) => prev.map((item) => (item.id === id ? jobCard : item)))
+    return jobCard
+  }
+
+  const handleDeleteJobCard = async (id: string): Promise<void> => {
+    await deleteJobCardApi(id, user.token)
+    setJobCards((prev) => prev.filter((item) => item.id !== id))
+  }
 
   const handleAddSparePart = (values: SparePartFormValues): SparePartRecord => {
     const nextNum =
@@ -504,6 +601,25 @@ export function DashboardPage({
               vehicles={vehicles}
               onVehiclesChange={setVehicles}
             />
+          ) : activeNavId === 'job-cards' ? (
+            <JobCardsPage
+              jobCards={jobCards}
+              isLoading={jobCardsLoading}
+              loadError={jobCardsError}
+              customers={customers}
+              vehicles={vehicles}
+              parts={parts}
+              erpUsers={erpUsers}
+              availableBranches={availableBranches}
+              defaultAdvisorName={user.name}
+              authToken={user.token}
+              globalSearchQuery={searchQuery}
+              onRefresh={refreshJobCards}
+              onCreateJobCard={handleCreateJobCard}
+              onUpdateJobCard={handleUpdateJobCard}
+              onUpdateStatus={handleUpdateJobCardStatus}
+              onDeleteJobCard={handleDeleteJobCard}
+            />
           ) : activeNavId === 'invoices' ? (
             <InvoicesBillingPage
               customers={customers}
@@ -596,11 +712,11 @@ export function DashboardPage({
                   <Button
                     type="button"
                     size="sm"
-                    onClick={() => setActiveNavId('vehicles')}
+                    onClick={() => setActiveNavId('job-cards')}
                     className="bg-[#175441] font-medium text-white hover:bg-[#114233]"
                   >
                     <Plus className="size-4" aria-hidden="true" />
-                    Register Vehicle
+                    New Job Card
                   </Button>
                 </div>
               </div>
@@ -653,7 +769,7 @@ export function DashboardPage({
                 <RecentJobCardsCard
                   records={recentJobCards}
                   searchQuery={searchQuery}
-                  onViewAll={() => setActiveNavId('vehicles')}
+                  onViewAll={() => setActiveNavId('job-cards')}
                 />
                 <TodaysAppointmentsCard
                   appointments={todaysAppointments}
