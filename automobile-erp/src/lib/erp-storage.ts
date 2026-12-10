@@ -5,7 +5,6 @@ export const ERP_STORAGE_KEYS = {
   stockRequests: 'autopulse_erp_stock_requests',
   stockTransfers: 'autopulse_erp_stock_transfers',
   invoices: 'autopulse_erp_invoices',
-  users: 'autopulse_erp_users',
   roles: 'autopulse_erp_roles',
   settings: 'autopulse_erp_settings',
 } as const

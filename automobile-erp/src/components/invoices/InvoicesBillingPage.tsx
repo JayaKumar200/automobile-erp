@@ -27,17 +27,17 @@ import { INITIAL_INVOICES } from '@/data/invoices-data'
 import { useDebounce } from '@/hooks/use-debounce'
 import { generateInvoicePdf } from '@/lib/invoice-pdf'
 import type { CustomerRecord } from '@/types/crm'
-import type {
-  InvoicePaymentStatus,
-  InvoiceRecord,
-  InvoiceType,
-} from '@/types/invoices'
+import type { InvoicePaymentStatus, InvoiceRecord, InvoiceType } from '@/types/invoices'
+import type { JobCardItem } from '@/types/job-cards'
 import type { OfficeSettings } from '@/types/settings'
 import type { VehicleRecord } from '@/types/vehicles'
+import type { VehicleSaleItem } from '@/types/vehicle-sales'
 
 interface InvoicesBillingPageProps {
   customers: CustomerRecord[]
   vehicles: VehicleRecord[]
+  vehicleSales?: VehicleSaleItem[]
+  jobCards?: JobCardItem[]
   officeSettings: OfficeSettings
   invoices?: InvoiceRecord[]
   onInvoicesChange?: React.Dispatch<React.SetStateAction<InvoiceRecord[]>>
@@ -61,6 +61,8 @@ function getStatusVariant(status: InvoicePaymentStatus) {
 export function InvoicesBillingPage({
   customers,
   vehicles,
+  vehicleSales = [],
+  jobCards = [],
   officeSettings,
   invoices: controlledInvoices,
   onInvoicesChange,
@@ -125,10 +127,27 @@ export function InvoicesBillingPage({
 
   const handleSaveInvoice = (record: InvoiceRecord, isDraft: boolean) => {
     setInvoices((prev) => {
-      const exists = prev.some((inv) => inv.id === record.id)
-      if (exists) {
+      const existsById = prev.some((inv) => inv.id === record.id)
+      if (existsById) {
         return prev.map((inv) => (inv.id === record.id ? record : inv))
       }
+
+      const duplicateNum = prev.some(
+        (inv) =>
+          inv.invoiceNumber.trim().toLowerCase() ===
+          record.invoiceNumber.trim().toLowerCase(),
+      )
+      const duplicateSource =
+        Boolean(record.sourceRef) &&
+        prev.some(
+          (inv) =>
+            inv.paymentStatus !== 'Draft' && inv.sourceRef === record.sourceRef,
+        )
+
+      if (duplicateNum || duplicateSource) {
+        return prev
+      }
+
       return [record, ...prev]
     })
     setEditingDraft(null)
@@ -146,6 +165,9 @@ export function InvoicesBillingPage({
       <CreateInvoiceView
         customers={customers}
         vehicles={vehicles}
+        vehicleSales={vehicleSales}
+        jobCards={jobCards}
+        existingInvoices={invoices}
         availableBranches={availableBranches}
         suggestedInvoiceNumber={nextInvoiceNumber}
         initialDraft={editingDraft}

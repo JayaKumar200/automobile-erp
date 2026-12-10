@@ -16,13 +16,30 @@ import {
   getJobCardStatusVariant,
 } from '@/components/job-cards/job-card-badges'
 import { JobCardDetailModal } from '@/components/job-cards/JobCardDetailModal'
-import { JobCardFormModal } from '@/components/job-cards/JobCardFormModal'
+import { JobCardFormModal, type AdvisorOption } from '@/components/job-cards/JobCardFormModal'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent } from '@/components/ui/card'
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from '@/components/ui/card'
 import { DataTablePagination } from '@/components/ui/data-table-pagination'
+import { ConfirmDialog } from '@/components/ui/confirm-dialog'
+import { Field, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
-import { SelectField } from '@/components/ui/select-field'
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectLabel,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import { Separator } from '@/components/ui/separator'
 import { Spinner } from '@/components/ui/spinner'
 import {
   Table,
@@ -46,6 +63,10 @@ import {
 import type { SparePartRecord } from '@/types/spare-parts'
 import type { ErpUserRecord } from '@/types/users'
 import type { VehicleRecord } from '@/types/vehicles'
+import type {
+  WorkshopBayItem,
+  WorkshopTechnicianItem,
+} from '@/types/workshop'
 
 interface JobCardsPageProps {
   jobCards: JobCardItem[]
@@ -55,8 +76,11 @@ interface JobCardsPageProps {
   vehicles: VehicleRecord[]
   parts: SparePartRecord[]
   erpUsers: ErpUserRecord[]
+  workshopBays: WorkshopBayItem[]
+  workshopTechnicians: WorkshopTechnicianItem[]
   availableBranches: string[]
   defaultAdvisorName: string
+  defaultAdvisorRole: string
   authToken?: string
   globalSearchQuery?: string
   onRefresh: () => Promise<void>
@@ -67,6 +91,7 @@ interface JobCardsPageProps {
     status: JobCardWorkflowStatus,
   ) => Promise<JobCardItem>
   onDeleteJobCard: (id: string) => Promise<void>
+  onOpenWorkshopSetup: () => void
 }
 
 function buildFallbackJobCardNumber(jobCards: JobCardItem[]): string {
@@ -87,8 +112,11 @@ export function JobCardsPage({
   vehicles,
   parts,
   erpUsers,
+  workshopBays,
+  workshopTechnicians,
   availableBranches,
   defaultAdvisorName,
+  defaultAdvisorRole,
   authToken,
   globalSearchQuery = '',
   onRefresh,
@@ -96,6 +124,7 @@ export function JobCardsPage({
   onUpdateJobCard,
   onUpdateStatus,
   onDeleteJobCard,
+  onOpenWorkshopSetup,
 }: JobCardsPageProps) {
   const [searchInput, setSearchInput] = useState('')
   const [statusFilter, setStatusFilter] = useState<'All' | JobCardWorkflowStatus>(
@@ -118,12 +147,28 @@ export function JobCardsPage({
   const debouncedGlobal = useDebounce(globalSearchQuery, 300)
   const effectiveSearch = (debouncedSearch || debouncedGlobal).trim().toLowerCase()
 
-  const technicianSuggestions = useMemo(() => {
-    const names = erpUsers
-      .filter((u) => u.status === 'Active')
-      .map((u) => u.name)
-    return Array.from(new Set(names))
-  }, [erpUsers])
+  const advisorOptions = useMemo<AdvisorOption[]>(() => {
+    const map = new Map<string, AdvisorOption>()
+    if (defaultAdvisorName.trim()) {
+      map.set(defaultAdvisorName.trim(), {
+        name: defaultAdvisorName.trim(),
+        role: defaultAdvisorRole || 'Advisor',
+      })
+    }
+    for (const u of erpUsers) {
+      if (u.status !== 'Active') continue
+      const roleLower = u.role.toLowerCase()
+      const canAdvise =
+        u.allowedModules.includes('job-cards') ||
+        roleLower.includes('service') ||
+        roleLower.includes('advisor') ||
+        roleLower.includes('super')
+      if (canAdvise && u.name.trim() && !map.has(u.name.trim())) {
+        map.set(u.name.trim(), { name: u.name.trim(), role: u.role })
+      }
+    }
+    return Array.from(map.values())
+  }, [erpUsers, defaultAdvisorName, defaultAdvisorRole])
 
   const filteredJobCards = useMemo(() => {
     return jobCards.filter((jc) => {
@@ -184,16 +229,15 @@ export function JobCardsPage({
   const handleOpenCreate = async () => {
     setEditingJobCard(null)
     setActionError(null)
-    const fallback = buildFallbackJobCardNumber(jobCards)
-    setSuggestedNumber(fallback)
-    setFormOpen(true)
-
+    let nextNumber = buildFallbackJobCardNumber(jobCards)
     try {
-      const next = await fetchNextJobCardNumberApi(authToken)
-      if (next) setSuggestedNumber(next)
+      const apiNext = await fetchNextJobCardNumberApi(authToken)
+      if (apiNext) nextNumber = apiNext
     } catch {
-      // Fallback already populated cleanly
+      // Use local sequence fallback if backend is unreachable
     }
+    setSuggestedNumber(nextNumber)
+    setFormOpen(true)
   }
 
   const handleOpenEdit = (jobCard: JobCardItem) => {
@@ -269,16 +313,20 @@ export function JobCardsPage({
     }
   }
 
-  const handleDelete = async (jobCard: JobCardItem) => {
+  const [deleteTarget, setDeleteTarget] = useState<JobCardItem | null>(null)
+
+  const confirmDelete = async () => {
+    if (!deleteTarget) return
     setActionError(null)
     try {
-      await onDeleteJobCard(jobCard.id)
-      if (viewingJobCardId === jobCard.id) setViewingJobCardId(null)
-      setToast(`Deleted job card ${jobCard.jobCardNumber}.`)
+      await onDeleteJobCard(deleteTarget.id)
+      if (viewingJobCardId === deleteTarget.id) setViewingJobCardId(null)
+      setToast(`Deleted job card ${deleteTarget.jobCardNumber}.`)
     } catch (err) {
-      setActionError(
-        err instanceof Error ? err.message : 'Failed to delete job card.',
-      )
+      const msg =
+        err instanceof Error ? err.message : 'Failed to delete job card.'
+      setActionError(msg)
+      throw err instanceof Error ? err : new Error(msg)
     }
   }
 
@@ -329,7 +377,10 @@ export function JobCardsPage({
           className="flex items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm text-emerald-900"
         >
           <div className="flex items-center gap-2">
-            <CheckCircle2 className="size-4 text-emerald-700" aria-hidden="true" />
+            <CheckCircle2
+              className="size-4 text-emerald-700"
+              aria-hidden="true"
+            />
             <span>{toast}</span>
           </div>
           <Button
@@ -414,62 +465,95 @@ export function JobCardsPage({
 
       {/* Filters + Table Card */}
       <Card className="border-border/80">
+        <CardHeader className="px-4 pt-4 pb-3 sm:px-5">
+          <CardTitle className="text-base font-bold">
+            Active &amp; Historical Job Cards
+          </CardTitle>
+          <CardDescription>
+            Filter workshop orders by registration number, status, or priority.
+          </CardDescription>
+        </CardHeader>
+        <Separator />
         <CardContent className="flex flex-col gap-4 p-4 sm:p-5">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-12">
-            <div className="relative lg:col-span-5">
-              <Search
-                className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
-                aria-hidden="true"
-              />
-              <Input
-                type="search"
-                value={searchInput}
-                onChange={(e) => {
-                  setSearchInput(e.target.value)
-                  setCurrentPage(1)
-                }}
-                placeholder="Search job card #, reg no, customer, bay, technician..."
-                className="pl-9"
-              />
-            </div>
+            <Field className="lg:col-span-5">
+              <FieldLabel htmlFor="jc-filter-search" className="sr-only">
+                Search job cards
+              </FieldLabel>
+              <div className="relative">
+                <Search
+                  className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
+                  aria-hidden="true"
+                />
+                <Input
+                  id="jc-filter-search"
+                  type="search"
+                  value={searchInput}
+                  onChange={(e) => {
+                    setSearchInput(e.target.value)
+                    setCurrentPage(1)
+                  }}
+                  placeholder="Search job card #, reg no, customer, bay, technician..."
+                  className="pl-9"
+                />
+              </div>
+            </Field>
 
-            <div className="lg:col-span-3">
-              <SelectField
-                aria-label="Filter by job card status"
+            <Field className="lg:col-span-3">
+              <FieldLabel htmlFor="jc-filter-status" className="sr-only">
+                Filter by job card status
+              </FieldLabel>
+              <Select
                 value={statusFilter}
-                onChange={(e) => {
-                  setStatusFilter(
-                    e.target.value as 'All' | JobCardWorkflowStatus,
-                  )
+                onValueChange={(val) => {
+                  setStatusFilter(val as 'All' | JobCardWorkflowStatus)
                   setCurrentPage(1)
                 }}
               >
-                <option value="All">All Statuses</option>
-                {JOB_CARD_STATUSES.map((s) => (
-                  <option key={s} value={s}>
-                    {s}
-                  </option>
-                ))}
-              </SelectField>
-            </div>
+                <SelectTrigger id="jc-filter-status">
+                  <SelectValue placeholder="All Statuses" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectGroup>
+                    <SelectLabel>Workflow Status</SelectLabel>
+                    <SelectItem value="All">All Statuses</SelectItem>
+                    {JOB_CARD_STATUSES.map((s) => (
+                      <SelectItem key={s} value={s}>
+                        {s}
+                      </SelectItem>
+                    ))}
+                  </SelectGroup>
+                </SelectContent>
+              </Select>
+            </Field>
 
-            <div className="lg:col-span-2">
-              <SelectField
-                aria-label="Filter by priority"
+            <Field className="lg:col-span-2">
+              <FieldLabel htmlFor="jc-filter-priority" className="sr-only">
+                Filter by priority
+              </FieldLabel>
+              <Select
                 value={priorityFilter}
-                onChange={(e) => {
-                  setPriorityFilter(e.target.value as 'All' | JobCardPriority)
+                onValueChange={(val) => {
+                  setPriorityFilter(val as 'All' | JobCardPriority)
                   setCurrentPage(1)
                 }}
               >
-                <option value="All">All Priorities</option>
-                {JOB_CARD_PRIORITIES.map((p) => (
-                  <option key={p} value={p}>
-                    {p}
-                  </option>
-                ))}
-              </SelectField>
-            </div>
+                <SelectTrigger id="jc-filter-priority">
+                  <SelectValue placeholder="All Priorities" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectGroup>
+                    <SelectLabel>Priority</SelectLabel>
+                    <SelectItem value="All">All Priorities</SelectItem>
+                    {JOB_CARD_PRIORITIES.map((p) => (
+                      <SelectItem key={p} value={p}>
+                        {p}
+                      </SelectItem>
+                    ))}
+                  </SelectGroup>
+                </SelectContent>
+              </Select>
+            </Field>
 
             <div className="flex items-center justify-end lg:col-span-2">
               {hasActiveFilters && (
@@ -539,14 +623,15 @@ export function JobCardsPage({
                       ).length
                       return (
                         <TableRow key={jc.id}>
-                          <TableCell className="whitespace-nowrap font-mono text-xs font-bold text-[#175441]">
-                            <button
+                          <TableCell className="whitespace-nowrap font-mono text-[13px] font-semibold text-[#175441]">
+                            <Button
                               type="button"
+                              variant="link"
                               onClick={() => setViewingJobCardId(jc.id)}
-                              className="hover:underline"
+                              className="h-auto p-0 font-mono text-[13px] font-semibold text-[#175441]"
                             >
                               {jc.jobCardNumber}
-                            </button>
+                            </Button>
                           </TableCell>
                           <TableCell>
                             <div className="text-sm font-medium text-foreground">
@@ -564,44 +649,54 @@ export function JobCardsPage({
                               {jc.assignedTechnician || 'Unassigned'}
                             </div>
                           </TableCell>
-                          <TableCell className="whitespace-nowrap text-xs text-muted-foreground">
+                          <TableCell className="whitespace-nowrap text-[13px] text-muted-foreground tabular-nums">
                             <div>{jc.checkInDate}</div>
                             {jc.promisedDeliveryDate && (
                               <div>Due: {jc.promisedDeliveryDate}</div>
                             )}
                           </TableCell>
-                          <TableCell className="whitespace-nowrap text-xs text-muted-foreground">
+                          <TableCell className="whitespace-nowrap text-[13px] text-muted-foreground tabular-nums">
                             {jc.tasks.length > 0
                               ? `${doneTasks}/${jc.tasks.length} done`
                               : 'No tasks'}
                           </TableCell>
                           <TableCell className="whitespace-nowrap">
-                            <Badge variant={getJobCardPriorityVariant(jc.priority)}>
+                            <Badge
+                              variant={getJobCardPriorityVariant(jc.priority)}
+                            >
                               {jc.priority}
                             </Badge>
                           </TableCell>
                           <TableCell className="whitespace-nowrap">
                             <div className="flex items-center gap-2">
-                              <Badge variant={getJobCardStatusVariant(jc.status)}>
+                              <Badge
+                                variant={getJobCardStatusVariant(jc.status)}
+                              >
                                 {jc.status}
                               </Badge>
-                              <SelectField
-                                aria-label={`Change status for ${jc.jobCardNumber}`}
+                              <Select
                                 value={jc.status}
-                                onChange={(e) =>
+                                onValueChange={(val) =>
                                   void handleStatusChange(
                                     jc.id,
-                                    e.target.value as JobCardWorkflowStatus,
+                                    val as JobCardWorkflowStatus,
                                   )
                                 }
-                                className="h-7 w-28 text-xs"
                               >
-                                {JOB_CARD_STATUSES.map((s) => (
-                                  <option key={s} value={s}>
-                                    {s}
-                                  </option>
-                                ))}
-                              </SelectField>
+                                <SelectTrigger
+                                  aria-label={`Change status for ${jc.jobCardNumber}`}
+                                  className="h-8 w-36 text-xs"
+                                >
+                                  <SelectValue />
+                                </SelectTrigger>
+                                <SelectContent>
+                                  {JOB_CARD_STATUSES.map((s) => (
+                                    <SelectItem key={s} value={s}>
+                                      {s}
+                                    </SelectItem>
+                                  ))}
+                                </SelectContent>
+                              </Select>
                             </div>
                           </TableCell>
                           <TableCell className="whitespace-nowrap text-right font-semibold tabular-nums text-foreground">
@@ -633,7 +728,7 @@ export function JobCardsPage({
                                 type="button"
                                 variant="ghost"
                                 size="icon"
-                                onClick={() => void handleDelete(jc)}
+                                onClick={() => setDeleteTarget(jc)}
                                 aria-label={`Delete ${jc.jobCardNumber}`}
                                 className="size-8 text-muted-foreground hover:text-destructive"
                               >
@@ -658,6 +753,7 @@ export function JobCardsPage({
                   setPageSize(nextSize)
                   setCurrentPage(1)
                 }}
+                itemLabel="job cards"
               />
             </>
           )}
@@ -673,8 +769,11 @@ export function JobCardsPage({
         vehicles={vehicles}
         parts={parts}
         availableBranches={availableBranches}
-        technicianSuggestions={technicianSuggestions}
+        workshopBays={workshopBays}
+        workshopTechnicians={workshopTechnicians}
+        advisorOptions={advisorOptions}
         defaultAdvisorName={defaultAdvisorName}
+        onOpenWorkshopSetup={onOpenWorkshopSetup}
         onSubmit={handleSubmitForm}
       />
 
@@ -685,9 +784,26 @@ export function JobCardsPage({
           if (!open) setViewingJobCardId(null)
         }}
         onEdit={handleOpenEdit}
-        onDelete={handleDelete}
+        onDelete={(jc) => setDeleteTarget(jc)}
         onStatusChange={handleStatusChange}
         onToggleTask={handleToggleTask}
+      />
+
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        onOpenChange={(open) => {
+          if (!open) setDeleteTarget(null)
+        }}
+        title="Delete Workshop Job Card?"
+        description={
+          deleteTarget
+            ? `Are you sure you want to delete job card ${deleteTarget.jobCardNumber} (${deleteTarget.customerName})? This action cannot be undone.`
+            : ''
+        }
+        confirmLabel="Delete Job Card"
+        variant="destructive"
+        icon="delete"
+        onConfirm={confirmDelete}
       />
     </div>
   )

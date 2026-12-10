@@ -21,13 +21,36 @@ import {
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { SelectField } from '@/components/ui/select-field'
+import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { Spinner } from '@/components/ui/spinner'
+import { WorkshopSetupSection } from '@/components/settings/WorkshopSetupSection'
 import type { BankAccountType, OfficeSettings } from '@/types/settings'
+import type {
+  WorkshopBayFormValues,
+  WorkshopBayItem,
+  WorkshopTechnicianFormValues,
+  WorkshopTechnicianItem,
+} from '@/types/workshop'
 
 interface SettingsPageProps {
   settings: OfficeSettings
   operatorName: string
   onSaveSettings: (next: OfficeSettings) => void
+  workshopBays: WorkshopBayItem[]
+  workshopTechnicians: WorkshopTechnicianItem[]
+  availableBranches: string[]
+  workshopLoading: boolean
+  workshopError: string | null
+  onSaveBay: (
+    values: WorkshopBayFormValues,
+    existingId?: string,
+  ) => Promise<void>
+  onDeleteBay: (id: string) => Promise<void>
+  onSaveTechnician: (
+    values: WorkshopTechnicianFormValues,
+    existingId?: string,
+  ) => Promise<void>
+  onDeleteTechnician: (id: string) => Promise<void>
 }
 
 type SettingsErrors = Partial<Record<keyof OfficeSettings, string>>
@@ -93,11 +116,23 @@ export function SettingsPage({
   settings,
   operatorName,
   onSaveSettings,
+  workshopBays,
+  workshopTechnicians,
+  availableBranches,
+  workshopLoading,
+  workshopError,
+  onSaveBay,
+  onDeleteBay,
+  onSaveTechnician,
+  onDeleteTechnician,
 }: SettingsPageProps) {
   const [values, setValues] = useState<OfficeSettings>(() => ({ ...settings }))
   const [errors, setErrors] = useState<SettingsErrors>({})
   const [isSaving, setIsSaving] = useState(false)
   const [toast, setToast] = useState<string | null>(null)
+  const [removeAssetTarget, setRemoveAssetTarget] = useState<
+    'logoUrl' | 'profileImageUrl' | null
+  >(null)
 
   const updateField = <K extends keyof OfficeSettings>(
     field: K,
@@ -183,6 +218,7 @@ export function SettingsPage({
   }
 
   return (
+    <div className="flex flex-col gap-6">
     <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-5">
       <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
         <div>
@@ -308,7 +344,7 @@ export function SettingsPage({
                     type="button"
                     variant="ghost"
                     size="sm"
-                    onClick={() => updateField('logoUrl', null)}
+                    onClick={() => setRemoveAssetTarget('logoUrl')}
                     className="h-8 gap-1 px-2 text-xs text-destructive hover:text-destructive"
                   >
                     <Trash2 className="size-3.5" />
@@ -367,7 +403,7 @@ export function SettingsPage({
                     type="button"
                     variant="ghost"
                     size="sm"
-                    onClick={() => updateField('profileImageUrl', null)}
+                    onClick={() => setRemoveAssetTarget('profileImageUrl')}
                     className="h-8 gap-1 px-2 text-xs text-destructive hover:text-destructive"
                   >
                     <Trash2 className="size-3.5" />
@@ -712,6 +748,43 @@ export function SettingsPage({
         </CardContent>
       </Card>
     </form>
+
+      <WorkshopSetupSection
+        bays={workshopBays}
+        technicians={workshopTechnicians}
+        availableBranches={availableBranches}
+        isLoading={workshopLoading}
+        loadError={workshopError}
+        onSaveBay={onSaveBay}
+        onDeleteBay={onDeleteBay}
+        onSaveTechnician={onSaveTechnician}
+        onDeleteTechnician={onDeleteTechnician}
+      />
+
+      <ConfirmDialog
+        open={Boolean(removeAssetTarget)}
+        onOpenChange={(open) => {
+          if (!open) setRemoveAssetTarget(null)
+        }}
+        title={
+          removeAssetTarget === 'logoUrl'
+            ? 'Remove Organization Logo?'
+            : 'Remove Profile Photo?'
+        }
+        description={
+          removeAssetTarget === 'logoUrl'
+            ? 'This will remove the uploaded logo from the sidebar header and invoice PDFs once settings are saved.'
+            : 'This will remove your uploaded profile image from the top bar and sidebar once settings are saved.'
+        }
+        confirmLabel="Remove"
+        variant="destructive"
+        icon="delete"
+        onConfirm={() => {
+          if (!removeAssetTarget) return
+          updateField(removeAssetTarget, null)
+        }}
+      />
+    </div>
   )
 }
 

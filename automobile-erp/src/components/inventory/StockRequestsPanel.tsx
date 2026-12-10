@@ -104,9 +104,12 @@ export function StockRequestsPanel({
           </p>
         ) : (
           filtered.map((req) => {
-            const part = parts.find((p) => p.id === req.partId)
+            const part = req.partId
+              ? parts.find((p) => p.id === req.partId)
+              : undefined
             const available = part?.availableCount ?? 0
-            const hasEnoughStock = available >= req.requestedQty
+            const hasEnoughStock = part ? available >= req.requestedQty : true
+            const code = req.requestCode || req.id
 
             return (
               <div
@@ -116,23 +119,30 @@ export function StockRequestsPanel({
                 <div className="min-w-0 space-y-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="font-mono text-xs font-bold text-[#175441]">
-                      {req.id}
+                      {code}
                     </span>
                     <Badge variant={getStatusVariant(req.status)}>
                       {req.status}
                     </Badge>
-                    
+                    {req.priority === 'Urgent' && (
+                      <Badge variant="destructive">Urgent</Badge>
+                    )}
                   </div>
 
                   <p className="text-sm font-semibold text-foreground">
                     {req.partName}{' '}
                     <span className="font-mono text-xs font-normal text-muted-foreground">
-                      ({req.barcode})
+                      ({req.requestedQty} units &bull; {req.targetBranch}
+                      {req.barcode ? ` · ${req.barcode}` : ''})
                     </span>
                   </p>
 
                   <p className="text-xs text-muted-foreground">
-                    Requested by <strong className="text-foreground">{req.requestedBy}</strong>
+                    Requested by{' '}
+                    <strong className="text-foreground">
+                      {req.requestedBy}
+                    </strong>
+                    {req.reason ? ` — ${req.reason}` : ''}
                   </p>
                 </div>
 

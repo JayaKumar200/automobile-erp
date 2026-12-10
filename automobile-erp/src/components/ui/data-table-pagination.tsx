@@ -7,6 +7,13 @@ import {
   PaginationNext,
   PaginationPrevious,
 } from '@/components/ui/pagination'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 
 interface DataTablePaginationProps {
   currentPage: number
@@ -53,6 +60,11 @@ export function DataTablePagination({
   onPageSizeChange,
   itemLabel = 'records',
 }: DataTablePaginationProps) {
+  // Display pagination only when dataset exceeds 10 items across all modules
+  if (totalItems <= 10) {
+    return null
+  }
+
   const startItem = totalItems === 0 ? 0 : (currentPage - 1) * pageSize + 1
   const endItem = Math.min(currentPage * pageSize, totalItems)
   const tokens = getPageTokens(currentPage, Math.max(1, totalPages))
@@ -66,21 +78,27 @@ export function DataTablePagination({
           <strong className="text-foreground">{totalItems}</strong> {itemLabel}
         </span>
 
-        <label className="inline-flex items-center gap-1.5">
+        <div className="inline-flex items-center gap-1.5">
           <span>Rows:</span>
-          <select
-            aria-label="Rows per page"
-            value={pageSize}
-            onChange={(e) => onPageSizeChange(Number(e.target.value))}
-            className="h-8 rounded-md border border-input bg-card px-2 text-xs font-medium text-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring/30"
+          <Select
+            value={String(pageSize)}
+            onValueChange={(value) => onPageSizeChange(Number(value))}
           >
-            {pageSizeOptions.map((size) => (
-              <option key={size} value={size}>
-                {size}
-              </option>
-            ))}
-          </select>
-        </label>
+            <SelectTrigger
+              aria-label="Rows per page"
+              className="h-8 w-[70px] px-2 text-xs font-medium"
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {pageSizeOptions.map((size) => (
+                <SelectItem key={size} value={String(size)}>
+                  {size}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
       </div>
 
       <Pagination>

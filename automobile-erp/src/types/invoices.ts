@@ -25,6 +25,7 @@ export interface InvoiceLineItem {
 export interface InvoiceRecord {
   id: string
   invoiceNumber: string
+  sourceRef?: string
   invoiceType: InvoiceType
   invoiceDate: string
   branchName: string

@@ -2,13 +2,16 @@ import {
   ArrowRightLeft,
   Bell,
   Boxes,
+  CalendarCheck,
   CarFront,
   ClipboardList,
   FileSpreadsheet,
   KeyRound,
   LayoutDashboard,
+  PackageCheck,
   Settings,
   ShieldCheck,
+  UserCheck,
   Users,
 } from 'lucide-react'
 import type { NavGroup } from '@/types/dashboard'
@@ -25,8 +28,13 @@ export const DEFAULT_SIDEBAR_NAV_GROUPS: NavGroup[] = [
       },
       {
         id: 'crm',
-        label: 'CRM & Customers',
+        label: 'CRM & Leads',
         icon: Users,
+      },
+      {
+        id: 'customers',
+        label: 'Customers',
+        icon: UserCheck,
       },
       {
         id: 'vehicles',
@@ -49,6 +57,11 @@ export const DEFAULT_SIDEBAR_NAV_GROUPS: NavGroup[] = [
         icon: ArrowRightLeft,
       },
       {
+        id: 'incoming-stock',
+        label: 'Incoming Stock',
+        icon: PackageCheck,
+      },
+      {
         id: 'vehicle-sales',
         label: 'Vehicle Sales',
         icon: CarFront,
@@ -67,6 +80,11 @@ export const DEFAULT_SIDEBAR_NAV_GROUPS: NavGroup[] = [
         id: 'roles',
         label: 'Role Management',
         icon: KeyRound,
+      },
+      {
+        id: 'attendance',
+        label: 'Attendance & Leave',
+        icon: CalendarCheck,
       },
       {
         id: 'notifications',

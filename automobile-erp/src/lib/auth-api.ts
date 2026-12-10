@@ -5,6 +5,8 @@ export interface AuthUserPayload {
   email: string
   branch: string
   status?: string
+  mobile?: string
+  allowedModules?: string[]
 }
 
 export interface AuthSession {

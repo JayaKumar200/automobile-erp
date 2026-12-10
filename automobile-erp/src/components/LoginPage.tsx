@@ -31,6 +31,7 @@ export interface AuthenticatedUser {
   email: string
   branch: string
   token?: string
+  allowedModules?: string[]
 }
 
 interface LoginPageProps {
@@ -183,6 +184,7 @@ export function LoginPage({ onLoginSuccess }: LoginPageProps) {
         email: session.user.email,
         branch: session.user.branch,
         token: session.token,
+        allowedModules: session.user.allowedModules,
       })
     } catch (err) {
       const message =

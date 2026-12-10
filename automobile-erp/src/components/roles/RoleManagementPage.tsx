@@ -13,6 +13,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { DataTablePagination } from '@/components/ui/data-table-pagination'
+import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { Input } from '@/components/ui/input'
 import {
   Table,
@@ -45,6 +46,7 @@ export function RoleManagementPage({
 
   const [formOpen, setFormOpen] = useState(false)
   const [editingRole, setEditingRole] = useState<RoleRecord | null>(null)
+  const [deleteTarget, setDeleteTarget] = useState<RoleRecord | null>(null)
   const [toast, setToast] = useState<string | null>(null)
 
   const debouncedSearch = useDebounce(searchInput, 300)
@@ -256,8 +258,7 @@ export function RoleManagementPage({
                             aria-label={`Delete ${role.name}`}
                             onClick={(e) => {
                               e.stopPropagation()
-                              onDeleteRole(role.id)
-                              setToast(`Removed custom role ${role.name}.`)
+                              setDeleteTarget(role)
                             }}
                             className="size-8 text-muted-foreground hover:text-destructive"
                           >
@@ -299,6 +300,27 @@ export function RoleManagementPage({
               ? `Updated permissions for ${values.name}.`
               : `Created custom role ${values.name} with ${values.modules.length} modules.`,
           )
+        }}
+      />
+
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        onOpenChange={(open) => {
+          if (!open) setDeleteTarget(null)
+        }}
+        title="Delete Custom Role?"
+        description={
+          deleteTarget
+            ? `Are you sure you want to delete custom role "${deleteTarget.name}"? Users assigned to this role may lose module permissions.`
+            : ''
+        }
+        confirmLabel="Delete Role"
+        variant="destructive"
+        icon="delete"
+        onConfirm={() => {
+          if (!deleteTarget) return
+          onDeleteRole(deleteTarget.id)
+          setToast(`Removed custom role ${deleteTarget.name}.`)
         }}
       />
     </div>

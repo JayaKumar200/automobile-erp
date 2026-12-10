@@ -52,6 +52,11 @@ async function requestJson<T>(
   }
 
   if (!response.ok || !payload?.success || payload.data === undefined) {
+    if (response.status === 404 && !payload?.message) {
+      throw new Error(
+        'Job Cards API endpoint not found (404). Please ensure the backend server has been restarted with the latest routes.',
+      )
+    }
     throw new Error(
       payload?.message || `Request failed with status ${response.status}.`,
     )
