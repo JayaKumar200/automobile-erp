@@ -11,7 +11,7 @@ const SelectField = React.forwardRef<
       <select
         ref={ref}
         className={cn(
-          'flex h-11 w-full appearance-none rounded-md border border-input bg-card pr-9 pl-3 py-2 text-sm text-foreground shadow-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:border-primary disabled:cursor-not-allowed disabled:opacity-50 aria-[invalid=true]:border-destructive aria-[invalid=true]:focus-visible:ring-destructive/25',
+          'flex h-10 w-full appearance-none rounded-md border border-input bg-card pr-9 pl-3 py-2 text-sm text-foreground shadow-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:border-primary disabled:cursor-not-allowed disabled:opacity-50 aria-[invalid=true]:border-destructive aria-[invalid=true]:focus-visible:ring-destructive/25',
           className,
         )}
         {...props}

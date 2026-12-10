@@ -10,6 +10,7 @@ interface DashboardHeaderProps {
   notificationCount?: number
   searchQuery: string
   onSearchChange: (value: string) => void
+  onOpenNotifications?: () => void
 }
 
 export function DashboardHeader({
@@ -18,6 +19,7 @@ export function DashboardHeader({
   notificationCount = 0,
   searchQuery,
   onSearchChange,
+  onOpenNotifications,
 }: DashboardHeaderProps) {
   return (
     <header className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-3 border-b border-border bg-card/95 px-4 py-2.5 backdrop-blur-xs sm:px-6">
@@ -56,6 +58,7 @@ export function DashboardHeader({
           variant="ghost"
           size="icon"
           aria-label="Notifications"
+          onClick={onOpenNotifications}
           className="relative size-9 text-muted-foreground"
         >
           <Bell className="size-4" />

@@ -1,11 +1,13 @@
 function formatUser(user) {
   return {
-    id: user._id,
+    id: user._id ? user._id.toString() : '',
     name: user.name,
     email: user.email,
+    mobile: user.mobile || '',
     role: user.role,
     branch: user.branch,
     status: user.status,
+    allowedModules: Array.isArray(user.allowedModules) ? user.allowedModules : [],
   };
 }
 

@@ -33,7 +33,10 @@ interface UserFormModalProps {
   roles: RoleRecord[]
   branchSuggestions: string[]
   initialUser?: ErpUserRecord | null
-  onSubmitUser: (values: ErpUserFormValues, existingId?: string) => void
+  onSubmitUser: (
+    values: ErpUserFormValues,
+    existingId?: string,
+  ) => void | Promise<void>
 }
 
 type UserFormErrors = Partial<Record<keyof ErpUserFormValues, string>>
@@ -144,13 +147,17 @@ function UserFormBody({
   branchSuggestions: string[]
   initialUser?: ErpUserRecord | null
   onClose: () => void
-  onSubmitUser: (values: ErpUserFormValues, existingId?: string) => void
+  onSubmitUser: (
+    values: ErpUserFormValues,
+    existingId?: string,
+  ) => void | Promise<void>
 }) {
   const isEditMode = Boolean(initialUser)
   const [values, setValues] = useState<ErpUserFormValues>(() =>
     createInitialValues(roles, branchSuggestions, initialUser),
   )
   const [errors, setErrors] = useState<UserFormErrors>({})
+  const [submitError, setSubmitError] = useState<string | null>(null)
   const [showPassword, setShowPassword] = useState(false)
   const [isSaving, setIsSaving] = useState(false)
 
@@ -174,16 +181,16 @@ function UserFormBody({
     setErrors((prev) => ({ ...prev, allowedModules: undefined }))
   }
 
-  const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
+    setSubmitError(null)
     const nextErrors = validateUserForm(values, isEditMode)
     setErrors(nextErrors)
     if (Object.keys(nextErrors).length > 0) return
 
     setIsSaving(true)
-    window.setTimeout(() => {
-      setIsSaving(false)
-      onSubmitUser(
+    try {
+      await onSubmitUser(
         {
           ...values,
           name: values.name.trim(),
@@ -193,7 +200,13 @@ function UserFormBody({
         initialUser?.id,
       )
       onClose()
-    }, 350)
+    } catch (err) {
+      setSubmitError(
+        err instanceof Error ? err.message : 'Failed to save user to database.',
+      )
+    } finally {
+      setIsSaving(false)
+    }
   }
 
   return (
@@ -216,7 +229,16 @@ function UserFormBody({
         </div>
       </DialogHeader>
 
-      <form onSubmit={handleSubmit} noValidate className="space-y-4">
+      <form onSubmit={(e) => void handleSubmit(e)} noValidate className="space-y-4">
+        {submitError && (
+          <div
+            role="alert"
+            className="flex items-center gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-800"
+          >
+            <AlertCircle className="size-4 shrink-0" aria-hidden="true" />
+            <span>{submitError}</span>
+          </div>
+        )}
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div className="space-y-1.5">
             <Label htmlFor="usr-name">

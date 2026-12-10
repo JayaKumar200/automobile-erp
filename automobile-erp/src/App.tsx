@@ -17,6 +17,7 @@ function getInitialUser(): AuthenticatedUser | null {
     email: session.user.email,
     branch: session.user.branch,
     token: session.token,
+    allowedModules: session.user.allowedModules,
   }
 }
 

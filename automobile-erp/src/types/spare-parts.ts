@@ -10,6 +10,11 @@ export type StockHealthFilter = 'All' | 'Low Stock' | 'Optimal' | 'Overstock'
 
 export type StockRequestStatus = 'Pending' | 'Approved' | 'Rejected' | 'Transferred'
 
+export type IncomingStockStatus =
+  | 'Pending Confirmation'
+  | 'Confirmed'
+  | 'Cancelled'
+
 export interface SparePartRecord {
   id: string
   name: string
@@ -61,6 +66,7 @@ export interface StockTransferValues {
 
 export interface StockRequestRecord {
   id: string
+  requestCode?: string
   requestedBy: string
   targetBranch: string
   partId: string
@@ -71,6 +77,22 @@ export interface StockRequestRecord {
   reason: string
   requestedAt: string
   status: StockRequestStatus
+  incomingStatus?: IncomingStockStatus
+  approvedBy?: string
+  confirmedBy?: string
+  actionNote?: string
+  actionAt?: string
+}
+
+export interface CreateStockRequestValues {
+  partId: string
+  partName: string
+  barcode: string
+  requestedQty: string
+  targetBranch: string
+  priority: 'Urgent' | 'Standard'
+  reason: string
+  requestedBy: string
 }
 
 export type TransferStatus = 'Dispatched' | 'In Transit' | 'Received'

@@ -18,7 +18,11 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Separator } from '@/components/ui/separator'
-import type { CustomerRecord, CustomerStatus } from '@/types/crm'
+import type {
+  CustomerRecord,
+  CustomerStatus,
+  LeadStatus,
+} from '@/types/crm'
 
 interface CustomerDetailsModalProps {
   customer: CustomerRecord | null
@@ -35,6 +39,17 @@ function getStatusVariant(status: CustomerStatus) {
       return 'success'
     case 'Inactive':
       return 'secondary'
+  }
+}
+
+function getLeadStatusVariant(status: LeadStatus) {
+  switch (status) {
+    case 'Follow Up':
+      return 'warning'
+    case 'Converted':
+      return 'success'
+    case 'Cancelled':
+      return 'destructive'
   }
 }
 
@@ -64,6 +79,13 @@ export function CustomerDetailsModal({
                 <DialogTitle className="truncate">{customer.name}</DialogTitle>
                 <Badge variant={getStatusVariant(customer.status)}>
                   {customer.status}
+                </Badge>
+                <Badge
+                  variant={getLeadStatusVariant(
+                    customer.leadStatus ?? 'Follow Up',
+                  )}
+                >
+                  {customer.leadStatus ?? 'Follow Up'}
                 </Badge>
               </div>
               <DialogDescription className="mt-0.5 text-xs">

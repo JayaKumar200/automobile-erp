@@ -2,6 +2,13 @@ import { Eye, Pencil } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import {
   Table,
   TableBody,
   TableCell,
@@ -9,12 +16,18 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
-import type { CustomerRecord, CustomerStatus } from '@/types/crm'
+import {
+  LEAD_STATUSES,
+  type CustomerRecord,
+  type CustomerStatus,
+  type LeadStatus,
+} from '@/types/crm'
 
 interface CustomersTableProps {
   customers: CustomerRecord[]
   onViewCustomer: (customer: CustomerRecord) => void
   onEditCustomer: (customer: CustomerRecord) => void
+  onLeadStatusChange: (customerId: string, leadStatus: LeadStatus) => void
 }
 
 function getStatusVariant(status: CustomerStatus) {
@@ -28,17 +41,30 @@ function getStatusVariant(status: CustomerStatus) {
   }
 }
 
+function getLeadStatusVariant(status: LeadStatus) {
+  switch (status) {
+    case 'Follow Up':
+      return 'warning'
+    case 'Converted':
+      return 'success'
+    case 'Cancelled':
+      return 'destructive'
+  }
+}
+
 export function CustomersTable({
   customers,
   onViewCustomer,
   onEditCustomer,
+  onLeadStatusChange,
 }: CustomersTableProps) {
   return (
     <Table>
       <TableHeader>
         <TableRow>
-          <TableHead>Customer</TableHead>
-          <TableHead>Status</TableHead>
+          <TableHead>Lead / Contact</TableHead>
+          <TableHead>Tier</TableHead>
+          <TableHead>Lead Status</TableHead>
           <TableHead>Mobile</TableHead>
           <TableHead className="hidden md:table-cell">Email &amp; Gender</TableHead>
           <TableHead className="hidden lg:table-cell">Address</TableHead>
@@ -49,88 +75,120 @@ export function CustomersTable({
         {customers.length === 0 ? (
           <TableRow>
             <TableCell
-              colSpan={6}
+              colSpan={7}
               className="py-10 text-center text-sm text-muted-foreground"
             >
-              No customers match the selected filters.
+              No leads match the selected filters.
             </TableCell>
           </TableRow>
         ) : (
-          customers.map((customer) => (
-            <TableRow
-              key={customer.id}
-              onClick={() => onViewCustomer(customer)}
-              className="cursor-pointer"
-            >
-              <TableCell>
-                <div className="font-semibold text-foreground">
-                  {customer.name}
-                </div>
-                <div className="text-xs text-primary font-medium">
-                  {customer.id}
-                </div>
-              </TableCell>
-              <TableCell className="whitespace-nowrap">
-                <Badge variant={getStatusVariant(customer.status)}>
-                  {customer.status}
-                </Badge>
-              </TableCell>
-              <TableCell className="whitespace-nowrap">
-                <div className="font-medium tabular-nums text-foreground">
-                  {customer.mobile}
-                </div>
-                {customer.alternateMobile && (
-                  <div className="text-xs tabular-nums text-muted-foreground">
-                    Alt: {customer.alternateMobile}
+          customers.map((customer) => {
+            const leadStatus: LeadStatus = customer.leadStatus ?? 'Follow Up'
+            return (
+              <TableRow
+                key={customer.id}
+                onClick={() => onViewCustomer(customer)}
+                className="cursor-pointer"
+              >
+                <TableCell>
+                  <div className="font-semibold text-foreground">
+                    {customer.name}
                   </div>
-                )}
-              </TableCell>
-              <TableCell className="hidden md:table-cell">
-                <div className="text-foreground">{customer.email}</div>
-                <div className="text-xs text-muted-foreground">
-                  {customer.gender}
-                </div>
-              </TableCell>
-              <TableCell className="hidden lg:table-cell">
-                <div className="max-w-[230px] truncate text-foreground">
-                  {customer.city}, {customer.country}
-                </div>
-                <div className="text-xs text-muted-foreground">
-                  Pin: {customer.pincode}
-                </div>
-              </TableCell>
-              <TableCell className="whitespace-nowrap text-right">
-                <div className="inline-flex items-center gap-1">
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    aria-label={`View ${customer.name}`}
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      onViewCustomer(customer)
-                    }}
-                    className="size-8 text-muted-foreground hover:text-primary"
-                  >
-                    <Eye className="size-4" />
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    aria-label={`Edit ${customer.name}`}
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      onEditCustomer(customer)
-                    }}
-                    className="size-8 text-muted-foreground hover:text-primary"
-                  >
-                    <Pencil className="size-4" />
-                  </Button>
-                </div>
-              </TableCell>
-            </TableRow>
-          ))
+                  <div className="font-mono text-xs font-medium text-primary">
+                    {customer.id}
+                  </div>
+                </TableCell>
+                <TableCell className="whitespace-nowrap">
+                  <Badge variant={getStatusVariant(customer.status)}>
+                    {customer.status}
+                  </Badge>
+                </TableCell>
+                <TableCell className="whitespace-nowrap">
+                  <Badge variant={getLeadStatusVariant(leadStatus)}>
+                    {leadStatus}
+                  </Badge>
+                </TableCell>
+                <TableCell className="whitespace-nowrap">
+                  <div className="font-medium tabular-nums text-foreground">
+                    {customer.mobile}
+                  </div>
+                  {customer.alternateMobile && (
+                    <div className="text-xs tabular-nums text-muted-foreground">
+                      Alt: {customer.alternateMobile}
+                    </div>
+                  )}
+                </TableCell>
+                <TableCell className="hidden md:table-cell">
+                  <div className="text-foreground">{customer.email}</div>
+                  <div className="text-xs text-muted-foreground">
+                    {customer.gender}
+                  </div>
+                </TableCell>
+                <TableCell className="hidden lg:table-cell">
+                  <div className="max-w-[230px] truncate text-foreground">
+                    {customer.city}, {customer.country}
+                  </div>
+                  <div className="text-xs text-muted-foreground">
+                    Pin: {customer.pincode}
+                  </div>
+                </TableCell>
+                <TableCell
+                  className="whitespace-nowrap text-right"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <div className="inline-flex items-center gap-1.5">
+                    <Select
+                      value={leadStatus}
+                      onValueChange={(val) =>
+                        onLeadStatusChange(customer.id, val as LeadStatus)
+                      }
+                    >
+                      <SelectTrigger
+                        aria-label={`Change lead status for ${customer.name}`}
+                        className="h-8 w-32 text-xs"
+                      >
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {LEAD_STATUSES.map((st) => (
+                          <SelectItem key={st} value={st}>
+                            {st}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      aria-label={`View ${customer.name}`}
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        onViewCustomer(customer)
+                      }}
+                      className="size-8 text-muted-foreground hover:text-primary"
+                    >
+                      <Eye className="size-4" />
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      aria-label={`Edit ${customer.name}`}
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        onEditCustomer(customer)
+                      }}
+                      className="size-8 text-muted-foreground hover:text-primary"
+                    >
+                      <Pencil className="size-4" />
+                    </Button>
+                  </div>
+                </TableCell>
+              </TableRow>
+            )
+          })
         )}
       </TableBody>
     </Table>

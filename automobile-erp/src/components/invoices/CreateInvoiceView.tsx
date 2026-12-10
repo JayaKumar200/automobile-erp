@@ -12,8 +12,18 @@ import {
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { DatePicker } from '@/components/ui/date-picker'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectLabel,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 import { SelectField } from '@/components/ui/select-field'
 import { Spinner } from '@/components/ui/spinner'
 import {
@@ -30,16 +40,36 @@ import type {
   InvoiceType,
   PaymentMethod,
 } from '@/types/invoices'
+import type { JobCardItem } from '@/types/job-cards'
 import type { VehicleRecord } from '@/types/vehicles'
+import type { VehicleSaleItem } from '@/types/vehicle-sales'
 
 interface CreateInvoiceViewProps {
   customers: CustomerRecord[]
   vehicles: VehicleRecord[]
+  vehicleSales?: VehicleSaleItem[]
+  jobCards?: JobCardItem[]
+  existingInvoices?: InvoiceRecord[]
   availableBranches?: string[]
   suggestedInvoiceNumber: string
   initialDraft?: InvoiceRecord | null
   onCancel: () => void
   onSaveInvoice: (invoice: InvoiceRecord, isDraft: boolean) => void
+}
+
+interface SelectableCustomerOption {
+  optionId: string
+  recordCustomerId: string
+  source: 'crm' | 'vehicle-sale' | 'job-card'
+  label: string
+  name: string
+  phone: string
+  email: string
+  gstin: string
+  billingAddress: string
+  sale?: VehicleSaleItem
+  jobCard?: JobCardItem
+  existingInvoice?: InvoiceRecord
 }
 
 function splitVehicleBrandModel(fullModel: string): {
@@ -59,6 +89,9 @@ function splitVehicleBrandModel(fullModel: string): {
 export function CreateInvoiceView({
   customers,
   vehicles,
+  vehicleSales = [],
+  jobCards = [],
+  existingInvoices = [],
   availableBranches = [],
   suggestedInvoiceNumber,
   initialDraft,
@@ -134,9 +167,149 @@ export function CreateInvoiceView({
   const [error, setError] = useState('')
   const [savingMode, setSavingMode] = useState<'draft' | 'final' | null>(null)
 
-  const selectedCustomer = useMemo(
-    () => customers.find((c) => c.id === customerId) ?? null,
-    [customers, customerId],
+  const customerOptions = useMemo<SelectableCustomerOption[]>(() => {
+    const normalizePhone = (p: string) => p.replace(/\D/g, '')
+    const findCrmMatch = (
+      custId: string,
+      name: string,
+      phone: string,
+    ): CustomerRecord | undefined => {
+      if (custId) {
+        const byId = customers.find((c) => c.id === custId)
+        if (byId) return byId
+      }
+      const digits = normalizePhone(phone)
+      if (digits) {
+        const byPhone = customers.find(
+          (c) => normalizePhone(c.mobile) === digits,
+        )
+        if (byPhone) return byPhone
+      }
+      return customers.find(
+        (c) => c.name.trim().toLowerCase() === name.trim().toLowerCase(),
+      )
+    }
+
+    const list: SelectableCustomerOption[] = []
+
+    for (const sale of vehicleSales) {
+      if (sale.saleStage === 'Cancelled') continue
+      const crmMatch = findCrmMatch(
+        sale.customerId,
+        sale.customerName,
+        sale.customerPhone,
+      )
+      const optionId = `VS:${sale.id}`
+      const expectedVehNo = (sale.vin || sale.dealNumber).trim().toUpperCase()
+      const existingInv = existingInvoices.find(
+        (inv) =>
+          inv.id !== initialDraft?.id &&
+          inv.paymentStatus !== 'Draft' &&
+          (inv.sourceRef === optionId ||
+            (inv.invoiceType === 'Vehicle Sale' &&
+              inv.vehicleNumber.trim().toUpperCase() === expectedVehNo)),
+      )
+      list.push({
+        optionId,
+        recordCustomerId: crmMatch?.id || sale.customerId || sale.dealNumber,
+        source: 'vehicle-sale',
+        label: `${sale.customerName} (${sale.dealNumber} · ${sale.vehicleMake} ${sale.vehicleModel})`,
+        name: sale.customerName,
+        phone: sale.customerPhone,
+        email: sale.customerEmail || crmMatch?.email || '',
+        gstin: crmMatch?.gstin ?? '',
+        billingAddress: crmMatch
+          ? `${crmMatch.billingAddress}, ${crmMatch.billingCity}, ${crmMatch.billingCountry} - ${crmMatch.billingPincode}`
+          : `${sale.branchName} Showroom Buyer`,
+        sale,
+        existingInvoice: existingInv,
+      })
+    }
+
+    for (const c of customers) {
+      list.push({
+        optionId: c.id,
+        recordCustomerId: c.id,
+        source: 'crm',
+        label: `${c.name} (${c.id})`,
+        name: c.name,
+        phone: c.mobile,
+        email: c.email,
+        gstin: c.gstin ?? '',
+        billingAddress: `${c.billingAddress}, ${c.billingCity}, ${c.billingCountry} - ${c.billingPincode}`,
+      })
+    }
+
+    const seenKeys = new Set(
+      list.map(
+        (o) => `${o.name.trim().toLowerCase()}|${normalizePhone(o.phone)}`,
+      ),
+    )
+
+    for (const jc of jobCards) {
+      if (jc.status === 'Cancelled') continue
+      const key = `${jc.customerName.trim().toLowerCase()}|${normalizePhone(jc.customerPhone)}`
+      if (seenKeys.has(key)) continue
+      seenKeys.add(key)
+
+      const crmMatch = findCrmMatch(
+        jc.customerId,
+        jc.customerName,
+        jc.customerPhone,
+      )
+      const optionId = `JC:${jc.id}`
+      const existingInv = existingInvoices.find(
+        (inv) =>
+          inv.id !== initialDraft?.id &&
+          inv.paymentStatus !== 'Draft' &&
+          (inv.sourceRef === optionId ||
+            (inv.invoiceType === 'Service Invoice' &&
+              inv.vehicleNumber.trim().toUpperCase() ===
+                jc.vehicleRegNo.trim().toUpperCase() &&
+              inv.customerName.trim().toLowerCase() ===
+                jc.customerName.trim().toLowerCase() &&
+              inv.invoiceDate === jc.checkInDate)),
+      )
+      list.push({
+        optionId,
+        recordCustomerId: crmMatch?.id || jc.customerId || jc.jobCardNumber,
+        source: 'job-card',
+        label: `${jc.customerName} (${jc.jobCardNumber} · ${jc.vehicleRegNo})`,
+        name: jc.customerName,
+        phone: jc.customerPhone,
+        email: crmMatch?.email ?? '',
+        gstin: crmMatch?.gstin ?? '',
+        billingAddress: crmMatch
+          ? `${crmMatch.billingAddress}, ${crmMatch.billingCity}, ${crmMatch.billingCountry} - ${crmMatch.billingPincode}`
+          : `${jc.branchName} Workshop Customer`,
+        jobCard: jc,
+        existingInvoice: existingInv,
+      })
+    }
+
+    return list
+  }, [customers, vehicleSales, jobCards, existingInvoices, initialDraft?.id])
+
+  const selectedCustomer = useMemo(() => {
+    return (
+      customerOptions.find(
+        (opt) =>
+          opt.optionId === customerId || opt.recordCustomerId === customerId,
+      ) ?? null
+    )
+  }, [customerOptions, customerId])
+
+  const saleOptions = useMemo(
+    () => customerOptions.filter((o) => o.source === 'vehicle-sale'),
+    [customerOptions],
+  )
+  const crmOptions = useMemo(
+    () => customerOptions.filter((o) => o.source === 'crm'),
+    [customerOptions],
+  )
+  const jobCardOptions = useMemo(
+    () => customerOptions.filter((o) => o.source === 'job-card'),
+    [customerOptions],
   )
 
   const summary = useMemo(() => calculateInvoiceSummary(items), [items])
@@ -160,10 +333,13 @@ export function CreateInvoiceView({
     return owned.length > 0 ? owned : vehicles
   }, [vehicles, selectedCustomer])
 
-  const handleSelectCustomer = (nextCustomerId: string) => {
-    setCustomerId(nextCustomerId)
+  const handleSelectCustomer = (nextOptionId: string) => {
+    setCustomerId(nextOptionId)
     setError('')
-    const found = customers.find((c) => c.id === nextCustomerId)
+    const found = customerOptions.find(
+      (o) =>
+        o.optionId === nextOptionId || o.recordCustomerId === nextOptionId,
+    )
     if (!found) {
       setCustomerEmail('')
       setCustomerGstin('')
@@ -171,10 +347,104 @@ export function CreateInvoiceView({
       return
     }
     setCustomerEmail(found.email)
-    setCustomerGstin(found.gstin ?? '')
-    setBillingAddress(
-      `${found.billingAddress}, ${found.billingCity}, ${found.billingCountry} - ${found.billingPincode}`,
-    )
+    setCustomerGstin(found.gstin)
+    setBillingAddress(found.billingAddress)
+
+    if (found.sale) {
+      const sale = found.sale
+      setInvoiceType('Vehicle Sale')
+      if (sale.branchName) setBranchName(sale.branchName)
+      setSelectedVehicleId('')
+      setVehicleNumber(sale.vin || sale.dealNumber)
+      setVehicleBrand(sale.vehicleMake)
+      setVehicleModel(
+        sale.variant
+          ? `${sale.vehicleModel} ${sale.variant}`
+          : sale.vehicleModel,
+      )
+
+      const saleItems: InvoiceLineItem[] = [
+        {
+          id: `li-vs-ex-${Date.now()}`,
+          serviceName: `${sale.vehicleMake} ${sale.vehicleModel}${sale.variant ? ` (${sale.variant})` : ''} — Ex-Showroom`,
+          quantity: 1,
+          unitPrice: Math.max(
+            0,
+            sale.exShowroomPrice - (sale.discountAmount || 0),
+          ),
+          discountPct: 0,
+          gstPct: 0,
+        },
+      ]
+      if (sale.rtoAndRoadTax > 0) {
+        saleItems.push({
+          id: `li-vs-rto-${Date.now() + 1}`,
+          serviceName: 'RTO Registration & Road Tax',
+          quantity: 1,
+          unitPrice: sale.rtoAndRoadTax,
+          discountPct: 0,
+          gstPct: 0,
+        })
+      }
+      if (sale.insuranceAmount > 0) {
+        saleItems.push({
+          id: `li-vs-ins-${Date.now() + 2}`,
+          serviceName: 'Vehicle Insurance Coverage',
+          quantity: 1,
+          unitPrice: sale.insuranceAmount,
+          discountPct: 0,
+          gstPct: 0,
+        })
+      }
+      if (sale.accessoriesAmount > 0) {
+        saleItems.push({
+          id: `li-vs-acc-${Date.now() + 3}`,
+          serviceName: 'Accessories & Extended Warranty',
+          quantity: 1,
+          unitPrice: sale.accessoriesAmount,
+          discountPct: 0,
+          gstPct: 0,
+        })
+      }
+      setItems(saleItems)
+
+      if (sale.bookingAmountPaid >= sale.onRoadPrice && sale.onRoadPrice > 0) {
+        setPaymentStatus('Paid')
+        setPaidAmountInput(String(sale.onRoadPrice))
+      } else if (sale.bookingAmountPaid > 0) {
+        setPaymentStatus('Partial')
+        setPaidAmountInput(String(sale.bookingAmountPaid))
+      } else {
+        setPaymentStatus('Pending')
+        setPaidAmountInput('0')
+      }
+      return
+    }
+
+    if (found.jobCard) {
+      const jc = found.jobCard
+      const { brand, model } = splitVehicleBrandModel(jc.vehicleModel)
+      setInvoiceType('Service Invoice')
+      if (jc.branchName) setBranchName(jc.branchName)
+      setSelectedVehicleId('')
+      setVehicleNumber(jc.vehicleRegNo)
+      setVehicleBrand(brand)
+      setVehicleModel(model || jc.vehicleModel)
+
+      if (jc.tasks.length > 0) {
+        setItems(
+          jc.tasks.map((task, idx) => ({
+            id: `li-jc-${Date.now()}-${idx}`,
+            serviceName: task.title,
+            quantity: task.quantity,
+            unitPrice: task.unitCost,
+            discountPct: 0,
+            gstPct: 18,
+          })),
+        )
+      }
+      return
+    }
 
     // Auto-select customer's first matching vehicle if available
     const ownedVehicle = vehicles.find(
@@ -245,14 +515,33 @@ export function CreateInvoiceView({
   }
 
   const handleSave = (isDraft: boolean) => {
+    if (savingMode) return
     setError('')
 
     if (!invoiceNumber.trim()) {
       setError('Invoice number is required.')
       return
     }
+    const duplicateNumber = existingInvoices.find(
+      (inv) =>
+        inv.id !== initialDraft?.id &&
+        inv.invoiceNumber.trim().toLowerCase() ===
+          invoiceNumber.trim().toLowerCase(),
+    )
+    if (duplicateNumber) {
+      setError(
+        `Invoice number ${duplicateNumber.invoiceNumber} already exists. Please use a unique invoice number.`,
+      )
+      return
+    }
     if (!customerId || !selectedCustomer) {
       setError('Please select a customer from the Customer Directory.')
+      return
+    }
+    if (selectedCustomer.existingInvoice) {
+      setError(
+        `Invoice ${selectedCustomer.existingInvoice.invoiceNumber} has already been created for ${selectedCustomer.label}. Duplicate invoicing is not allowed.`,
+      )
       return
     }
     if (!billingAddress.trim()) {
@@ -283,10 +572,14 @@ export function CreateInvoiceView({
     const record: InvoiceRecord = {
       id: initialDraft?.id ?? invoiceNumber.trim(),
       invoiceNumber: invoiceNumber.trim(),
+      sourceRef:
+        selectedCustomer.source !== 'crm'
+          ? selectedCustomer.optionId
+          : initialDraft?.sourceRef,
       invoiceType,
       invoiceDate,
       branchName,
-      customerId: selectedCustomer.id,
+      customerId: selectedCustomer.recordCustomerId,
       customerName: selectedCustomer.name,
       customerEmail: customerEmail.trim(),
       customerGstin: customerGstin.trim(),
@@ -422,11 +715,10 @@ export function CreateInvoiceView({
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="inv-date">Invoice Date</Label>
-            <Input
+            <DatePicker
               id="inv-date"
-              type="date"
               value={invoiceDate}
-              onChange={(e) => setInvoiceDate(e.target.value)}
+              onChange={setInvoiceDate}
             />
           </div>
           <div className="space-y-1.5">
@@ -459,18 +751,65 @@ export function CreateInvoiceView({
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
             <div className="space-y-1.5">
               <Label htmlFor="inv-customer">Select Customer *</Label>
-              <SelectField
-                id="inv-customer"
-                value={customerId}
-                onChange={(e) => handleSelectCustomer(e.target.value)}
+              <Select
+                value={selectedCustomer?.optionId || ''}
+                onValueChange={handleSelectCustomer}
               >
-                <option value="">Choose customer...</option>
-                {customers.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name} ({c.id})
-                  </option>
-                ))}
-              </SelectField>
+                <SelectTrigger id="inv-customer">
+                  <SelectValue placeholder="Choose customer..." />
+                </SelectTrigger>
+                <SelectContent>
+                  {saleOptions.length > 0 && (
+                    <SelectGroup>
+                      <SelectLabel>Vehicle Sales Buyers</SelectLabel>
+                      {saleOptions.map((opt) => (
+                        <SelectItem
+                          key={opt.optionId}
+                          value={opt.optionId}
+                          disabled={Boolean(opt.existingInvoice)}
+                        >
+                          {opt.label}
+                          {opt.existingInvoice
+                            ? ` — Already Invoiced (${opt.existingInvoice.invoiceNumber})`
+                            : ''}
+                        </SelectItem>
+                      ))}
+                    </SelectGroup>
+                  )}
+                  {crmOptions.length > 0 && (
+                    <SelectGroup>
+                      <SelectLabel>CRM Customers</SelectLabel>
+                      {crmOptions.map((opt) => (
+                        <SelectItem key={opt.optionId} value={opt.optionId}>
+                          {opt.label}
+                        </SelectItem>
+                      ))}
+                    </SelectGroup>
+                  )}
+                  {jobCardOptions.length > 0 && (
+                    <SelectGroup>
+                      <SelectLabel>Job Card Customers</SelectLabel>
+                      {jobCardOptions.map((opt) => (
+                        <SelectItem
+                          key={opt.optionId}
+                          value={opt.optionId}
+                          disabled={Boolean(opt.existingInvoice)}
+                        >
+                          {opt.label}
+                          {opt.existingInvoice
+                            ? ` — Already Invoiced (${opt.existingInvoice.invoiceNumber})`
+                            : ''}
+                        </SelectItem>
+                      ))}
+                    </SelectGroup>
+                  )}
+                  {customerOptions.length === 0 && (
+                    <SelectItem value="__empty__" disabled>
+                      No customers found in CRM, Vehicle Sales, or Job Cards
+                    </SelectItem>
+                  )}
+                </SelectContent>
+              </Select>
             </div>
 
             <div className="space-y-1.5">

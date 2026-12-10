@@ -406,20 +406,22 @@ export function VehicleManagementPage({
               </TableBody>
             </Table>
 
-            <div className="px-4 pb-4">
-              <DataTablePagination
-                currentPage={safePage}
-                totalPages={totalPages}
-                totalItems={filteredVehicles.length}
-                pageSize={pageSize}
-                onPageChange={setCurrentPage}
-                onPageSizeChange={(size) => {
-                  setPageSize(size)
-                  setCurrentPage(1)
-                }}
-                itemLabel="vehicles"
-              />
-            </div>
+            {filteredVehicles.length > 10 && (
+              <div className="px-4 pb-4">
+                <DataTablePagination
+                  currentPage={safePage}
+                  totalPages={totalPages}
+                  totalItems={filteredVehicles.length}
+                  pageSize={pageSize}
+                  onPageChange={setCurrentPage}
+                  onPageSizeChange={(size) => {
+                    setPageSize(size)
+                    setCurrentPage(1)
+                  }}
+                  itemLabel="vehicles"
+                />
+              </div>
+            )}
           </CardContent>
         </Card>
 

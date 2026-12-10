@@ -6,6 +6,7 @@ const {
   FUEL_LEVELS,
 } = require('../model/jobCard.model');
 const jobCardView = require('../view/jobCard.view');
+const { createAndEmitNotification } = require('./notification.controller');
 
 const VALID_TASK_CATEGORIES = ['Labour', 'Spare Part', 'Inspection'];
 const VALID_FUEL_TYPES = ['Diesel', 'Petrol', 'EV / Hybrid', 'CNG'];
@@ -328,6 +329,17 @@ async function createJobCard(req, res) {
       createdBy: req.user?.userId || undefined,
     });
 
+    await createAndEmitNotification({
+      title: `New Job Card (${created.jobCardNumber})`,
+      message: `${created.vehicleRegNo} · ${created.vehicleModel} checked in for ${created.customerName} (${created.branchName}).`,
+      category: 'Job Card',
+      severity: created.priority === 'Urgent' ? 'warning' : 'info',
+      targetRoles: ['Super Admin', 'Service Manager'],
+      targetNavId: 'job-cards',
+      referenceId: created.jobCardNumber,
+      actorName: created.serviceAdvisor || req.user?.email || 'Service Desk',
+    });
+
     return jobCardView.sendJobCard(
       res,
       201,
@@ -460,6 +472,22 @@ async function updateJobCardStatus(req, res) {
     if (!updated) {
       return jobCardView.sendError(res, 404, 'Job card not found.');
     }
+
+    await createAndEmitNotification({
+      title: `Job Card Status Updated (${updated.jobCardNumber})`,
+      message: `${updated.vehicleRegNo} moved to "${status}" (${updated.customerName}).`,
+      category: 'Job Card',
+      severity:
+        status === 'Completed' || status === 'Ready for Delivery'
+          ? 'success'
+          : status === 'Cancelled'
+            ? 'danger'
+            : 'info',
+      targetRoles: ['Super Admin', 'Service Manager'],
+      targetNavId: 'job-cards',
+      referenceId: updated.jobCardNumber,
+      actorName: req.user?.email || 'Workshop',
+    });
 
     return jobCardView.sendJobCard(
       res,

@@ -1,18 +1,23 @@
 import { useMemo, useState } from 'react'
 import {
+  AlertCircle,
   CheckCircle2,
   Pencil,
   Plus,
+  RefreshCw,
   RotateCcw,
   Search,
   ShieldCheck,
+  Trash2,
 } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { DataTablePagination } from '@/components/ui/data-table-pagination'
 import { Input } from '@/components/ui/input'
 import { SelectField } from '@/components/ui/select-field'
+import { Spinner } from '@/components/ui/spinner'
 import {
   Table,
   TableBody,
@@ -36,16 +41,29 @@ interface UsersManagementPageProps {
   users: ErpUserRecord[]
   roles: RoleRecord[]
   branchSuggestions?: string[]
+  currentUserId?: string
+  isLoading?: boolean
+  loadError?: string | null
   globalSearchQuery?: string
-  onSaveUser: (values: ErpUserFormValues, existingId?: string) => ErpUserRecord
+  onRefresh?: () => Promise<void>
+  onSaveUser: (
+    values: ErpUserFormValues,
+    existingId?: string,
+  ) => Promise<ErpUserRecord>
+  onDeleteUser: (id: string) => Promise<void>
 }
 
 export function UsersManagementPage({
   users,
   roles,
   branchSuggestions = [],
+  currentUserId,
+  isLoading = false,
+  loadError = null,
   globalSearchQuery = '',
+  onRefresh,
   onSaveUser,
+  onDeleteUser,
 }: UsersManagementPageProps) {
   const [searchInput, setSearchInput] = useState('')
   const [roleFilter, setRoleFilter] = useState<'All' | UserRole>('All')
@@ -55,6 +73,7 @@ export function UsersManagementPage({
 
   const [formOpen, setFormOpen] = useState(false)
   const [editingUser, setEditingUser] = useState<ErpUserRecord | null>(null)
+  const [deleteTarget, setDeleteTarget] = useState<ErpUserRecord | null>(null)
   const [toast, setToast] = useState<string | null>(null)
 
   const debouncedSearch = useDebounce(searchInput, 300)
@@ -89,15 +108,18 @@ export function UsersManagementPage({
     return filteredUsers.slice(start, start + pageSize)
   }, [filteredUsers, safePage, pageSize])
 
-  const handleSubmitUser = (values: ErpUserFormValues, existingId?: string) => {
-    const saved = onSaveUser(values, existingId)
+  const handleSubmitUser = async (
+    values: ErpUserFormValues,
+    existingId?: string,
+  ) => {
+    const saved = await onSaveUser(values, existingId)
     if (!existingId) {
       setCurrentPage(1)
     }
     setToast(
       existingId
-        ? `Updated ${saved.name} (${saved.id}) with ${saved.allowedModules.length} accessible modules.`
-        : `Created user ${saved.name} (${saved.id}) with ${saved.allowedModules.length} enabled modules.`,
+        ? `Updated ${saved.name} (${saved.email}) with ${saved.allowedModules.length} accessible modules.`
+        : `Created user ${saved.name} (${saved.email}) in database with ${saved.allowedModules.length} enabled modules.`,
     )
   }
 
@@ -122,18 +144,46 @@ export function UsersManagementPage({
           </p>
         </div>
 
-        <Button
-          type="button"
-          onClick={() => {
-            setEditingUser(null)
-            setFormOpen(true)
-          }}
-          className="w-fit bg-[#175441] font-medium text-white hover:bg-[#114233]"
-        >
-          <Plus className="size-4" aria-hidden="true" />
-          Create User
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          {onRefresh && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={isLoading}
+              onClick={() => void onRefresh()}
+              className="gap-1.5"
+            >
+              <RefreshCw
+                className={`size-4 ${isLoading ? 'animate-spin' : ''}`}
+                aria-hidden="true"
+              />
+              Refresh
+            </Button>
+          )}
+          <Button
+            type="button"
+            onClick={() => {
+              setEditingUser(null)
+              setFormOpen(true)
+            }}
+            className="w-fit bg-[#175441] font-medium text-white hover:bg-[#114233]"
+          >
+            <Plus className="size-4" aria-hidden="true" />
+            Create User
+          </Button>
+        </div>
       </div>
+
+      {loadError && (
+        <div
+          role="alert"
+          className="flex items-center gap-2 rounded-lg border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs font-medium text-rose-800"
+        >
+          <AlertCircle className="size-4 shrink-0" aria-hidden="true" />
+          <span>{loadError}</span>
+        </div>
+      )}
 
       {toast && (
         <div
@@ -234,6 +284,13 @@ export function UsersManagementPage({
         </CardHeader>
 
         <CardContent className="px-4 pb-5 sm:px-6">
+          {isLoading ? (
+            <div className="flex items-center justify-center gap-2 py-12 text-sm text-muted-foreground">
+              <Spinner className="size-4" />
+              Loading users from database...
+            </div>
+          ) : (
+          <>
           <Table>
             <TableHeader>
               <TableRow>
@@ -305,20 +362,37 @@ export function UsersManagementPage({
                         </Badge>
                       </TableCell>
                       <TableCell className="whitespace-nowrap text-right">
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon"
-                          aria-label={`Edit ${u.name}`}
-                          onClick={(e) => {
-                            e.stopPropagation()
-                            setEditingUser(u)
-                            setFormOpen(true)
-                          }}
-                          className="size-8 text-muted-foreground hover:text-primary"
-                        >
-                          <Pencil className="size-4" />
-                        </Button>
+                        <div className="inline-flex items-center justify-end gap-1">
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            aria-label={`Edit ${u.name}`}
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              setEditingUser(u)
+                              setFormOpen(true)
+                            }}
+                            className="size-8 text-muted-foreground hover:text-primary"
+                          >
+                            <Pencil className="size-4" />
+                          </Button>
+                          {u.id !== currentUserId && (
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              aria-label={`Delete ${u.name}`}
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                setDeleteTarget(u)
+                              }}
+                              className="size-8 text-muted-foreground hover:text-destructive"
+                            >
+                              <Trash2 className="size-4" />
+                            </Button>
+                          )}
+                        </div>
                       </TableCell>
                     </TableRow>
                   )
@@ -339,6 +413,8 @@ export function UsersManagementPage({
             }}
             itemLabel="users"
           />
+          </>
+          )}
         </CardContent>
       </Card>
 
@@ -349,6 +425,27 @@ export function UsersManagementPage({
         branchSuggestions={branchSuggestions}
         initialUser={editingUser}
         onSubmitUser={handleSubmitUser}
+      />
+
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        onOpenChange={(open) => {
+          if (!open) setDeleteTarget(null)
+        }}
+        title="Delete User Account?"
+        description={
+          deleteTarget
+            ? `Are you sure you want to permanently remove "${deleteTarget.name}" (${deleteTarget.email}) from the database? They will no longer be able to sign in.`
+            : ''
+        }
+        confirmLabel="Delete User"
+        variant="destructive"
+        icon="delete"
+        onConfirm={async () => {
+          if (!deleteTarget) return
+          await onDeleteUser(deleteTarget.id)
+          setToast(`Deleted user ${deleteTarget.name} (${deleteTarget.email}).`)
+        }}
       />
     </div>
   )

@@ -511,7 +511,7 @@ function InlineTransferForm({
                   <option value="">Manual transfer (no request)</option>
                   {actionableRequests.map((req) => (
                     <option key={req.id} value={req.id}>
-                      {req.id} ({req.status}) — {req.partName} &times;{' '}
+                      {req.requestCode || req.id} ({req.status}) — {req.partName} &times;{' '}
                       {req.requestedQty}
                     </option>
                   ))}

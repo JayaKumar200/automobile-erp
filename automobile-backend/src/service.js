@@ -1,6 +1,6 @@
-
 require('dotenv').config();
 
+const http = require('http');
 const dns = require('dns');
 
 dns.setServers(['8.8.8.8', '1.1.1.1']);
@@ -9,8 +9,15 @@ const express = require('express');
 const cors = require('cors');
 
 const { connectDB } = require('./config/db');
+const { initSocketServer } = require('./socket/socketServer');
 const authRouter = require('./router/auth.router');
 const jobCardRouter = require('./router/jobCard.router');
+const workshopRouter = require('./router/workshop.router');
+const vehicleSaleRouter = require('./router/vehicleSale.router');
+const notificationRouter = require('./router/notification.router');
+const stockRequestRouter = require('./router/stockRequest.router');
+const attendanceRouter = require('./router/attendance.router');
+const userRouter = require('./router/user.router');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -33,13 +40,22 @@ app.get('/', (req, res) => {
 
 app.use('/api/auth', authRouter);
 app.use('/api/job-cards', jobCardRouter);
+app.use('/api/workshop', workshopRouter);
+app.use('/api/vehicle-sales', vehicleSaleRouter);
+app.use('/api/notifications', notificationRouter);
+app.use('/api/stock-requests', stockRequestRouter);
+app.use('/api/attendance', attendanceRouter);
+app.use('/api/users', userRouter);
+
+const httpServer = http.createServer(app);
+initSocketServer(httpServer);
 
 async function startServer() {
   try {
     await connectDB();
 
-    app.listen(PORT, () => {
-      console.log(`Auth server is running on port ${PORT}`);
+    httpServer.listen(PORT, () => {
+      console.log(`Auth & Socket.IO server is running on port ${PORT}`);
     });
   } catch (error) {
     console.error('Failed to start server:', error);
@@ -51,4 +67,4 @@ if (require.main === module) {
   startServer();
 }
 
-module.exports = { app, startServer };
+module.exports = { app, httpServer, startServer };

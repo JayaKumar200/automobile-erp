@@ -10,11 +10,13 @@ import { Input } from '@/components/ui/input'
 import { SelectField } from '@/components/ui/select-field'
 import { INITIAL_CUSTOMERS } from '@/data/crm-customers-data'
 import { useDebounce } from '@/hooks/use-debounce'
-import type {
-  CustomerFormValues,
-  CustomerGender,
-  CustomerRecord,
-  CustomerStatus,
+import {
+  LEAD_STATUSES,
+  type CustomerFormValues,
+  type CustomerGender,
+  type CustomerRecord,
+  type CustomerStatus,
+  type LeadStatus,
 } from '@/types/crm'
 
 interface CrmCustomersPageProps {
@@ -36,6 +38,9 @@ export function CrmCustomersPage({
   // Filter & pagination state
   const [customerFilter, setCustomerFilter] = useState('')
   const [statusFilter, setStatusFilter] = useState<'All' | CustomerStatus>('All')
+  const [leadStatusFilter, setLeadStatusFilter] = useState<'All' | LeadStatus>(
+    'All',
+  )
   const [genderFilter, setGenderFilter] = useState<'All' | CustomerGender>('All')
   const [cityFilter, setCityFilter] = useState<string>('All')
   const [currentPage, setCurrentPage] = useState(1)
@@ -73,13 +78,29 @@ export function CrmCustomersPage({
 
       const matchesStatus =
         statusFilter === 'All' || customer.status === statusFilter
+      const matchesLeadStatus =
+        leadStatusFilter === 'All' ||
+        (customer.leadStatus ?? 'Follow Up') === leadStatusFilter
       const matchesGender =
         genderFilter === 'All' || customer.gender === genderFilter
       const matchesCity = cityFilter === 'All' || customer.city === cityFilter
 
-      return matchesQuery && matchesStatus && matchesGender && matchesCity
+      return (
+        matchesQuery &&
+        matchesStatus &&
+        matchesLeadStatus &&
+        matchesGender &&
+        matchesCity
+      )
     })
-  }, [customers, effectiveSearch, statusFilter, genderFilter, cityFilter])
+  }, [
+    customers,
+    effectiveSearch,
+    statusFilter,
+    leadStatusFilter,
+    genderFilter,
+    cityFilter,
+  ])
 
   const totalPages = Math.max(1, Math.ceil(filteredCustomers.length / pageSize))
   const safePage = Math.min(currentPage, totalPages)
@@ -92,12 +113,14 @@ export function CrmCustomersPage({
   const hasActiveFilters =
     Boolean(customerFilter) ||
     statusFilter !== 'All' ||
+    leadStatusFilter !== 'All' ||
     genderFilter !== 'All' ||
     cityFilter !== 'All'
 
   const resetFilters = () => {
     setCustomerFilter('')
     setStatusFilter('All')
+    setLeadStatusFilter('All')
     setGenderFilter('All')
     setCityFilter('All')
     setCurrentPage(1)
@@ -137,17 +160,41 @@ export function CrmCustomersPage({
         id: `CUST-${nextNum}`,
         ...values,
         gender: values.gender as CustomerGender,
+        leadStatus: values.leadStatus ?? 'Follow Up',
         vehiclesCount: 1,
         lastVisit: 'Today',
       }
       setCustomers((prev) => [newRecord, ...prev])
       setCurrentPage(1)
-      setToastMessage(`Added new customer ${values.name} (${newRecord.id}).`)
+      setToastMessage(`Added new lead ${values.name} (${newRecord.id}).`)
     }
   }
 
-  const activeCount = customers.filter((c) => c.status === 'Active').length
-  const vipCount = customers.filter((c) => c.status === 'VIP').length
+  const handleLeadStatusChange = (
+    customerId: string,
+    nextLeadStatus: LeadStatus,
+  ) => {
+    const target = customers.find((c) => c.id === customerId)
+    setCustomers((prev) =>
+      prev.map((item) =>
+        item.id === customerId ? { ...item, leadStatus: nextLeadStatus } : item,
+      ),
+    )
+    if (target) {
+      setToastMessage(
+        nextLeadStatus === 'Converted'
+          ? `Converted ${target.name} — now visible in the Customers module.`
+          : `Updated lead status for ${target.name} to ${nextLeadStatus}.`,
+      )
+    }
+  }
+
+  const followUpCount = customers.filter(
+    (c) => (c.leadStatus ?? 'Follow Up') === 'Follow Up',
+  ).length
+  const convertedCount = customers.filter(
+    (c) => c.leadStatus === 'Converted',
+  ).length
 
   return (
     <div className="flex flex-col gap-5">
@@ -155,10 +202,11 @@ export function CrmCustomersPage({
       <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
         <div>
           <h1 className="text-xl font-semibold tracking-tight text-foreground">
-            CRM &amp; Customers
+            CRM &amp; Leads
           </h1>
           <p className="mt-0.5 text-sm text-muted-foreground">
-            Customer directory, contact numbers, and service addresses.
+            Track showroom &amp; workshop leads, follow-ups, conversions, and
+            contact addresses.
           </p>
         </div>
 
@@ -168,7 +216,7 @@ export function CrmCustomersPage({
           className="w-fit bg-[#175441] font-medium text-white hover:bg-[#114233]"
         >
           <Plus className="size-4" aria-hidden="true" />
-          Add Customer
+          Add Lead
         </Button>
       </div>
 
@@ -178,7 +226,7 @@ export function CrmCustomersPage({
           <CardContent className="flex items-center justify-between p-4">
             <div>
               <p className="text-xs font-medium text-muted-foreground">
-                Total Customers
+                Total Leads
               </p>
               <p className="mt-1 text-2xl font-bold tabular-nums text-foreground">
                 {customers.length}
@@ -193,14 +241,14 @@ export function CrmCustomersPage({
           <CardContent className="flex items-center justify-between p-4">
             <div>
               <p className="text-xs font-medium text-muted-foreground">
-                Active Accounts
+                Follow Up
               </p>
-              <p className="mt-1 text-2xl font-bold tabular-nums text-emerald-700">
-                {activeCount}
+              <p className="mt-1 text-2xl font-bold tabular-nums text-amber-600">
+                {followUpCount}
               </p>
             </div>
-            <span className="rounded-md bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-700">
-              Regular
+            <span className="rounded-md bg-amber-50 px-2 py-0.5 text-xs font-semibold text-amber-700">
+              In Pipeline
             </span>
           </CardContent>
         </Card>
@@ -208,14 +256,14 @@ export function CrmCustomersPage({
           <CardContent className="flex items-center justify-between p-4">
             <div>
               <p className="text-xs font-medium text-muted-foreground">
-                VIP Members
+                Converted Leads
               </p>
-              <p className="mt-1 text-2xl font-bold tabular-nums text-sky-700">
-                {vipCount}
+              <p className="mt-1 text-2xl font-bold tabular-nums text-emerald-700">
+                {convertedCount}
               </p>
             </div>
-            <span className="rounded-md bg-sky-50 px-2 py-0.5 text-xs font-semibold text-sky-700">
-              Priority SLA
+            <span className="rounded-md bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-700">
+              Customers
             </span>
           </CardContent>
         </Card>
@@ -247,7 +295,7 @@ export function CrmCustomersPage({
         <CardHeader className="space-y-4 pb-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <CardTitle className="text-base font-bold text-foreground">
-              Customer Directory
+              CRM Leads Directory
             </CardTitle>
             {hasActiveFilters && (
               <Button
@@ -264,7 +312,7 @@ export function CrmCustomersPage({
           </div>
 
           {/* Customer Filters */}
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-[1.5fr_1fr_1fr_1fr]">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-[1.5fr_1fr_1fr_1fr_1fr]">
             <div className="relative flex items-center">
               <Search
                 aria-hidden="true"
@@ -278,10 +326,27 @@ export function CrmCustomersPage({
                   setCurrentPage(1)
                 }}
                 placeholder="Filter by name, ID, mobile, email..."
-                aria-label="Filter customers"
+                aria-label="Filter leads"
                 className="h-10 pl-9 text-sm"
               />
             </div>
+
+            <SelectField
+              aria-label="Filter by lead status"
+              value={leadStatusFilter}
+              onChange={(e) => {
+                setLeadStatusFilter(e.target.value as 'All' | LeadStatus)
+                setCurrentPage(1)
+              }}
+              className="h-10 text-sm"
+            >
+              <option value="All">All Lead Statuses</option>
+              {LEAD_STATUSES.map((st) => (
+                <option key={st} value={st}>
+                  {st}
+                </option>
+              ))}
+            </SelectField>
 
             <SelectField
               aria-label="Filter by status"
@@ -292,7 +357,7 @@ export function CrmCustomersPage({
               }}
               className="h-10 text-sm"
             >
-              <option value="All">All Statuses</option>
+              <option value="All">All Tiers</option>
               <option value="Active">Active</option>
               <option value="VIP">VIP</option>
               <option value="Inactive">Inactive</option>
@@ -337,6 +402,7 @@ export function CrmCustomersPage({
             customers={paginatedCustomers}
             onViewCustomer={(customer) => setViewingCustomer(customer)}
             onEditCustomer={handleOpenEditModal}
+            onLeadStatusChange={handleLeadStatusChange}
           />
 
           <DataTablePagination
@@ -349,7 +415,7 @@ export function CrmCustomersPage({
               setPageSize(nextSize)
               setCurrentPage(1)
             }}
-            itemLabel="customers"
+            itemLabel="leads"
           />
         </CardContent>
       </Card>

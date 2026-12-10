@@ -15,6 +15,11 @@ const userSchema = new mongoose.Schema(
       lowercase: true,
       trim: true,
     },
+    mobile: {
+      type: String,
+      default: '',
+      trim: true,
+    },
     password: {
       type: String,
       required: true,
@@ -34,6 +39,10 @@ const userSchema = new mongoose.Schema(
       type: String,
       enum: ['Active', 'Inactive'],
       default: 'Active',
+    },
+    allowedModules: {
+      type: [String],
+      default: [],
     },
   },
   {
