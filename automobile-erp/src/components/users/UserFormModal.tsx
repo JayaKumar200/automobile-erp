@@ -13,7 +13,6 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { SelectField } from '@/components/ui/select-field'
 import { Spinner } from '@/components/ui/spinner'
-import { BRANCH_OPTIONS } from '@/data/dashboard-data'
 import {
   ALL_ERP_MODULE_IDS,
   ERP_MODULE_OPTIONS,
@@ -32,6 +31,7 @@ interface UserFormModalProps {
   open: boolean
   onOpenChange: (open: boolean) => void
   roles: RoleRecord[]
+  branchSuggestions: string[]
   initialUser?: ErpUserRecord | null
   onSubmitUser: (values: ErpUserFormValues, existingId?: string) => void
 }
@@ -42,6 +42,7 @@ const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
 function createInitialValues(
   roles: RoleRecord[],
+  branchSuggestions: string[],
   user?: ErpUserRecord | null,
 ): ErpUserFormValues {
   if (!user) {
@@ -51,7 +52,7 @@ function createInitialValues(
       email: '',
       mobile: '',
       role: fallbackRole,
-      branch: BRANCH_OPTIONS[0],
+      branch: branchSuggestions[0] ?? '',
       status: 'Active',
       password: '',
       allowedModules: getDefaultModulesForRole(fallbackRole, roles),
@@ -110,6 +111,7 @@ export function UserFormModal({
   open,
   onOpenChange,
   roles,
+  branchSuggestions,
   initialUser,
   onSubmitUser,
 }: UserFormModalProps) {
@@ -120,6 +122,7 @@ export function UserFormModal({
           <UserFormBody
             key={initialUser?.id ?? 'new-user'}
             roles={roles}
+            branchSuggestions={branchSuggestions}
             initialUser={initialUser}
             onClose={() => onOpenChange(false)}
             onSubmitUser={onSubmitUser}
@@ -132,18 +135,20 @@ export function UserFormModal({
 
 function UserFormBody({
   roles,
+  branchSuggestions,
   initialUser,
   onClose,
   onSubmitUser,
 }: {
   roles: RoleRecord[]
+  branchSuggestions: string[]
   initialUser?: ErpUserRecord | null
   onClose: () => void
   onSubmitUser: (values: ErpUserFormValues, existingId?: string) => void
 }) {
   const isEditMode = Boolean(initialUser)
   const [values, setValues] = useState<ErpUserFormValues>(() =>
-    createInitialValues(roles, initialUser),
+    createInitialValues(roles, branchSuggestions, initialUser),
   )
   const [errors, setErrors] = useState<UserFormErrors>({})
   const [showPassword, setShowPassword] = useState(false)
@@ -284,18 +289,19 @@ function UserFormBody({
 
           <div className="space-y-1.5">
             <Label htmlFor="usr-branch">Assigned Branch</Label>
-            <SelectField
+            <Input
               id="usr-branch"
+              list="usr-branch-list"
+              placeholder="Enter branch or hub name"
               value={values.branch}
               onChange={(e) => setValues((p) => ({ ...p, branch: e.target.value }))}
               disabled={isSaving}
-            >
-              {BRANCH_OPTIONS.map((branch) => (
-                <option key={branch} value={branch}>
-                  {branch}
-                </option>
+            />
+            <datalist id="usr-branch-list">
+              {branchSuggestions.map((branch) => (
+                <option key={branch} value={branch} />
               ))}
-            </SelectField>
+            </datalist>
           </div>
 
           <div className="space-y-1.5">

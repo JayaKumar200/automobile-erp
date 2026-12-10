@@ -39,6 +39,9 @@ interface InvoicesBillingPageProps {
   customers: CustomerRecord[]
   vehicles: VehicleRecord[]
   officeSettings: OfficeSettings
+  invoices?: InvoiceRecord[]
+  onInvoicesChange?: React.Dispatch<React.SetStateAction<InvoiceRecord[]>>
+  availableBranches?: string[]
   globalSearchQuery?: string
 }
 
@@ -59,9 +62,15 @@ export function InvoicesBillingPage({
   customers,
   vehicles,
   officeSettings,
+  invoices: controlledInvoices,
+  onInvoicesChange,
+  availableBranches = [],
   globalSearchQuery = '',
 }: InvoicesBillingPageProps) {
-  const [invoices, setInvoices] = useState<InvoiceRecord[]>(INITIAL_INVOICES)
+  const [internalInvoices, setInternalInvoices] =
+    useState<InvoiceRecord[]>(INITIAL_INVOICES)
+  const invoices = controlledInvoices ?? internalInvoices
+  const setInvoices = onInvoicesChange ?? setInternalInvoices
   const [viewMode, setViewMode] = useState<'list' | 'create'>('list')
   const [editingDraft, setEditingDraft] = useState<InvoiceRecord | null>(null)
   const [viewingInvoice, setViewingInvoice] = useState<InvoiceRecord | null>(null)
@@ -105,12 +114,13 @@ export function InvoicesBillingPage({
   }, [filteredInvoices, safePage, pageSize])
 
   const nextInvoiceNumber = useMemo(() => {
+    const yearShort = String(new Date().getFullYear()).slice(-2)
     const maxNum = invoices.reduce((max, inv) => {
       const parts = inv.invoiceNumber.split('-')
       const tail = Number(parts[parts.length - 1])
       return Number.isNaN(tail) ? max : Math.max(max, tail)
-    }, 1894)
-    return `INV-26-${maxNum + 1}`
+    }, 1000)
+    return `INV-${yearShort}-${maxNum + 1}`
   }, [invoices])
 
   const handleSaveInvoice = (record: InvoiceRecord, isDraft: boolean) => {
@@ -136,6 +146,7 @@ export function InvoicesBillingPage({
       <CreateInvoiceView
         customers={customers}
         vehicles={vehicles}
+        availableBranches={availableBranches}
         suggestedInvoiceNumber={nextInvoiceNumber}
         initialDraft={editingDraft}
         onCancel={() => {

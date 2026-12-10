@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { CheckCircle2, Plus, RotateCcw, Search } from 'lucide-react'
+import { CarFront, CheckCircle2, Plus, RotateCcw, Search } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
@@ -22,6 +22,7 @@ import {
   INITIAL_VEHICLES,
 } from '@/data/vehicles-data'
 import { useDebounce } from '@/hooks/use-debounce'
+import { formatShortDate } from '@/lib/date-utils'
 import { cn } from '@/lib/utils'
 import type {
   FuelType,
@@ -144,9 +145,9 @@ export function VehicleManagementPage({
       timeline: [
         {
           id: `tl-${Date.now()}`,
-          jobCardNo: `JC-2026-${850 + vehicles.length}`,
+          jobCardNo: `JC-${new Date().getFullYear()}-${100 + vehicles.length + 1}`,
           title: 'Initial Vehicle Registration & Check-In',
-          date: '02 Dec 2026',
+          date: formatShortDate(),
           summary: `Registered at ${Number(values.odometerKm).toLocaleString('en-IN')} km • Engine ${values.engineNumber}`,
           state: 'active',
         },
@@ -424,13 +425,28 @@ export function VehicleManagementPage({
 
         {/* Right: Vehicle Details, RC Verification, Engine No & Progress Tracking */}
         <div className="xl:col-span-6">
-          {selectedVehicle && (
+          {selectedVehicle ? (
             <VehicleDetailPanel
               vehicle={selectedVehicle}
               onToggleRcVerify={handleToggleRcVerify}
               onAdvanceServiceStage={handleAdvanceServiceStage}
               onToggleInspectionItem={handleToggleInspectionItem}
             />
+          ) : (
+            <Card className="border-border/80 shadow-xs">
+              <CardContent className="flex flex-col items-center justify-center gap-2 py-14 text-center">
+                <span className="inline-flex size-11 items-center justify-center rounded-full bg-[#175441]/10 text-[#175441]">
+                  <CarFront className="size-5" aria-hidden="true" />
+                </span>
+                <p className="text-sm font-semibold text-foreground">
+                  No vehicle selected
+                </p>
+                <p className="max-w-xs text-xs text-muted-foreground">
+                  Click Add Vehicle to register a vehicle and view RC verification,
+                  engine number, and service tracking.
+                </p>
+              </CardContent>
+            </Card>
           )}
         </div>
       </div>

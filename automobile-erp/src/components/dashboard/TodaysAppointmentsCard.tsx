@@ -48,24 +48,30 @@ export function TodaysAppointmentsCard({
       </CardHeader>
 
       <CardContent className="space-y-3">
-        {appointments.map((apt) => (
-          <div
-            key={apt.id}
-            className="flex items-center justify-between gap-3 rounded-lg border border-border/70 bg-muted/25 px-3.5 py-3"
-          >
-            <div className="min-w-0">
-              <p className="truncate text-sm font-semibold text-foreground">
-                {apt.time} &bull; {apt.vehicle}
-              </p>
-              <p className="truncate text-xs text-muted-foreground">
-                {apt.customer} &bull; {apt.serviceNote}
-              </p>
+        {appointments.length === 0 ? (
+          <p className="py-6 text-center text-sm text-muted-foreground">
+            No scheduled services or requests yet.
+          </p>
+        ) : (
+          appointments.map((apt) => (
+            <div
+              key={apt.id}
+              className="flex items-center justify-between gap-3 rounded-lg border border-border/70 bg-muted/25 px-3.5 py-3"
+            >
+              <div className="min-w-0">
+                <p className="truncate text-sm font-semibold text-foreground">
+                  {apt.time} &bull; {apt.vehicle}
+                </p>
+                <p className="truncate text-xs text-muted-foreground">
+                  {apt.customer} &bull; {apt.serviceNote}
+                </p>
+              </div>
+              <Badge variant={getStatusVariant(apt.status)} className="shrink-0">
+                {apt.status}
+              </Badge>
             </div>
-            <Badge variant={getStatusVariant(apt.status)} className="shrink-0">
-              {apt.status}
-            </Badge>
-          </div>
-        ))}
+          ))
+        )}
       </CardContent>
     </Card>
   )

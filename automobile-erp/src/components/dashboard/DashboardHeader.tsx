@@ -7,6 +7,7 @@ import { SidebarTrigger } from '@/components/ui/sidebar'
 interface DashboardHeaderProps {
   userName: string
   profileImageUrl?: string | null
+  notificationCount?: number
   searchQuery: string
   onSearchChange: (value: string) => void
 }
@@ -14,6 +15,7 @@ interface DashboardHeaderProps {
 export function DashboardHeader({
   userName,
   profileImageUrl = null,
+  notificationCount = 0,
   searchQuery,
   onSearchChange,
 }: DashboardHeaderProps) {
@@ -57,9 +59,11 @@ export function DashboardHeader({
           className="relative size-9 text-muted-foreground"
         >
           <Bell className="size-4" />
-          <span className="absolute top-1 right-1 inline-flex size-4 items-center justify-center rounded-full bg-rose-600 text-[10px] font-bold text-white">
-            7
-          </span>
+          {notificationCount > 0 && (
+            <span className="absolute top-1 right-1 inline-flex size-4 items-center justify-center rounded-full bg-rose-600 text-[10px] font-bold text-white">
+              {notificationCount}
+            </span>
+          )}
         </Button>
 
         <Separator orientation="vertical" className="hidden h-5 sm:block" />

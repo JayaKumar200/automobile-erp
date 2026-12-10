@@ -48,32 +48,38 @@ export function RecentInvoicesCard({
       </CardHeader>
 
       <CardContent className="divide-y divide-border/70">
-        {invoices.map((inv) => (
-          <div
-            key={inv.id}
-            className="flex items-center justify-between gap-3 py-3 first:pt-1 last:pb-1"
-          >
-            <div className="min-w-0">
-              <p className="text-sm font-semibold text-foreground">{inv.id}</p>
-              <p className="truncate text-xs text-muted-foreground">
-                {inv.customer}
-              </p>
+        {invoices.length === 0 ? (
+          <p className="py-6 text-center text-sm text-muted-foreground">
+            No invoices created yet.
+          </p>
+        ) : (
+          invoices.map((inv) => (
+            <div
+              key={inv.id}
+              className="flex items-center justify-between gap-3 py-3 first:pt-1 last:pb-1"
+            >
+              <div className="min-w-0">
+                <p className="text-sm font-semibold text-foreground">{inv.id}</p>
+                <p className="truncate text-xs text-muted-foreground">
+                  {inv.customer}
+                </p>
+              </div>
+              <div className="text-right">
+                <p className="text-sm font-bold tabular-nums text-foreground">
+                  ₹{inv.amountInr.toLocaleString('en-IN')}
+                </p>
+                <p
+                  className={cn(
+                    'text-xs font-semibold',
+                    getInvoiceStatusTone(inv.status),
+                  )}
+                >
+                  {inv.status}
+                </p>
+              </div>
             </div>
-            <div className="text-right">
-              <p className="text-sm font-bold tabular-nums text-foreground">
-                ₹{inv.amountInr.toLocaleString('en-IN')}
-              </p>
-              <p
-                className={cn(
-                  'text-xs font-semibold',
-                  getInvoiceStatusTone(inv.status),
-                )}
-              >
-                {inv.status}
-              </p>
-            </div>
-          </div>
-        ))}
+          ))
+        )}
       </CardContent>
     </Card>
   )

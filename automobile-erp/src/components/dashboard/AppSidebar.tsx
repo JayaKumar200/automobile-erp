@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { CarFront, ChevronDown, ChevronRight, LogOut } from 'lucide-react'
+import { Spinner } from '@/components/ui/spinner'
 import {
   Sidebar,
   SidebarContent,
@@ -26,7 +27,9 @@ interface AppSidebarProps {
   brandTagline?: string
   logoUrl?: string | null
   profileImageUrl?: string | null
+  notificationCount?: number
   onSignOut: () => void
+  isSigningOut?: boolean
 }
 
 export function AppSidebar({
@@ -34,11 +37,13 @@ export function AppSidebar({
   activeItemId,
   onSelectItem,
   user,
-  brandName = 'AutoPulse ERP',
-  brandTagline = 'Automobile ERP',
+  brandName = 'Automobile ERP',
+  brandTagline = 'Operations Suite',
   logoUrl = null,
   profileImageUrl = null,
+  notificationCount = 0,
   onSignOut,
+  isSigningOut = false,
 }: AppSidebarProps) {
   const { state, isMobile, setOpenMobile } = useSidebar()
   const isCollapsed = !isMobile && state === 'collapsed'
@@ -100,6 +105,11 @@ export function AppSidebar({
                     activeItemId === item.id ||
                     Boolean(item.children?.some((child) => child.id === activeItemId))
 
+                  const badgeValue =
+                    item.id === 'notifications' && notificationCount > 0
+                      ? String(notificationCount)
+                      : item.badge
+
                   return (
                     <SidebarMenuItem key={item.id}>
                       <SidebarMenuButton
@@ -118,8 +128,8 @@ export function AppSidebar({
                         {!isCollapsed && (
                           <span className="flex-1 truncate">{item.label}</span>
                         )}
-                        {!isCollapsed && item.badge && (
-                          <SidebarMenuBadge>{item.badge}</SidebarMenuBadge>
+                        {!isCollapsed && badgeValue && (
+                          <SidebarMenuBadge>{badgeValue}</SidebarMenuBadge>
                         )}
                         {!isCollapsed &&
                           hasChildren &&
@@ -190,12 +200,19 @@ export function AppSidebar({
           <SidebarMenuItem>
             <SidebarMenuButton
               type="button"
-              tooltip="Sign Out"
+              tooltip={isSigningOut ? 'Signing Out...' : 'Sign Out'}
+              disabled={isSigningOut}
               onClick={onSignOut}
-              className="text-sidebar-foreground/90 hover:bg-white/15 hover:text-white"
+              className="text-sidebar-foreground/90 hover:bg-white/15 hover:text-white disabled:opacity-70"
             >
-              <LogOut aria-hidden="true" />
-              {!isCollapsed && <span>Sign Out</span>}
+              {isSigningOut ? (
+                <Spinner aria-hidden="true" />
+              ) : (
+                <LogOut aria-hidden="true" />
+              )}
+              {!isCollapsed && (
+                <span>{isSigningOut ? 'Signing Out...' : 'Sign Out'}</span>
+              )}
             </SidebarMenuButton>
           </SidebarMenuItem>
         </SidebarMenu>

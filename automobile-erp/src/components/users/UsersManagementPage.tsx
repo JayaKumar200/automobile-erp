@@ -35,6 +35,7 @@ import type {
 interface UsersManagementPageProps {
   users: ErpUserRecord[]
   roles: RoleRecord[]
+  branchSuggestions?: string[]
   globalSearchQuery?: string
   onSaveUser: (values: ErpUserFormValues, existingId?: string) => ErpUserRecord
 }
@@ -42,6 +43,7 @@ interface UsersManagementPageProps {
 export function UsersManagementPage({
   users,
   roles,
+  branchSuggestions = [],
   globalSearchQuery = '',
   onSaveUser,
 }: UsersManagementPageProps) {
@@ -344,6 +346,7 @@ export function UsersManagementPage({
         open={formOpen}
         onOpenChange={setFormOpen}
         roles={roles}
+        branchSuggestions={branchSuggestions}
         initialUser={editingUser}
         onSubmitUser={handleSubmitUser}
       />

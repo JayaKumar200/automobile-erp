@@ -16,12 +16,12 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { SelectField } from '@/components/ui/select-field'
 import { Spinner } from '@/components/ui/spinner'
-import { BRANCH_OPTIONS } from '@/data/dashboard-data'
 import {
   calculateInvoiceSummary,
   calculateLineItemTotals,
   SERVICE_PRESETS,
 } from '@/data/invoices-data'
+import { getTodayIso } from '@/lib/date-utils'
 import type { CustomerRecord } from '@/types/crm'
 import type {
   InvoiceLineItem,
@@ -35,6 +35,7 @@ import type { VehicleRecord } from '@/types/vehicles'
 interface CreateInvoiceViewProps {
   customers: CustomerRecord[]
   vehicles: VehicleRecord[]
+  availableBranches?: string[]
   suggestedInvoiceNumber: string
   initialDraft?: InvoiceRecord | null
   onCancel: () => void
@@ -58,6 +59,7 @@ function splitVehicleBrandModel(fullModel: string): {
 export function CreateInvoiceView({
   customers,
   vehicles,
+  availableBranches = [],
   suggestedInvoiceNumber,
   initialDraft,
   onCancel,
@@ -70,10 +72,10 @@ export function CreateInvoiceView({
     initialDraft?.invoiceType ?? 'Service Invoice',
   )
   const [invoiceDate, setInvoiceDate] = useState(
-    initialDraft?.invoiceDate ?? '2026-12-02',
+    initialDraft?.invoiceDate ?? getTodayIso(),
   )
   const [branchName, setBranchName] = useState(
-    initialDraft?.branchName ?? BRANCH_OPTIONS[0],
+    initialDraft?.branchName ?? availableBranches[0] ?? '',
   )
 
   // Customer selection + prefilled fields
@@ -429,17 +431,18 @@ export function CreateInvoiceView({
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="inv-branch">Branch Name</Label>
-            <SelectField
+            <Input
               id="inv-branch"
+              list="inv-branch-list"
+              placeholder="Enter branch name"
               value={branchName}
               onChange={(e) => setBranchName(e.target.value)}
-            >
-              {BRANCH_OPTIONS.map((b) => (
-                <option key={b} value={b}>
-                  {b}
-                </option>
+            />
+            <datalist id="inv-branch-list">
+              {availableBranches.map((b) => (
+                <option key={b} value={b} />
               ))}
-            </SelectField>
+            </datalist>
           </div>
         </CardContent>
       </Card>
