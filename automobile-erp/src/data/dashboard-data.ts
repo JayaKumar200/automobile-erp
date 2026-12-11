@@ -3,6 +3,7 @@ import {
   Bell,
   Boxes,
   CalendarCheck,
+  CalendarClock,
   CarFront,
   ClipboardList,
   FileSpreadsheet,
@@ -35,6 +36,11 @@ export const DEFAULT_SIDEBAR_NAV_GROUPS: NavGroup[] = [
         id: 'customers',
         label: 'Customers',
         icon: UserCheck,
+      },
+      {
+        id: 'appointments',
+        label: 'Appointments',
+        icon: CalendarClock,
       },
       {
         id: 'vehicles',

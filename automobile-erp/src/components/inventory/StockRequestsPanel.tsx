@@ -9,6 +9,11 @@ import {
   CardHeader,
   CardTitle,
 } from '@/components/ui/card'
+import {
+  EMPTY_SERVER_LIST,
+  useServerFilteredList,
+} from '@/hooks/use-server-filtered-list'
+import { buildListQuery } from '@/lib/list-query'
 import type {
   SparePartRecord,
   StockRequestRecord,
@@ -18,6 +23,8 @@ import type {
 interface StockRequestsPanelProps {
   requests: StockRequestRecord[]
   parts: SparePartRecord[]
+  onFilterRequests: (query: string) => Promise<StockRequestRecord[]>
+  canManageApprovals?: boolean
   onApprove: (requestId: string) => void
   onReject: (requestId: string) => void
   onOpenTransferForRequest: (request: StockRequestRecord) => void
@@ -47,19 +54,28 @@ function getStatusVariant(status: StockRequestStatus) {
 export function StockRequestsPanel({
   requests,
   parts,
+  onFilterRequests,
+  canManageApprovals = true,
   onApprove,
   onReject,
   onOpenTransferForRequest,
 }: StockRequestsPanelProps) {
   const [statusTab, setStatusTab] = useState<'All' | StockRequestStatus>('All')
-
-  const filtered =
-    statusTab === 'All'
-      ? requests
-      : requests.filter((r) => r.status === statusTab)
+  const filterQuery = buildListQuery({ status: statusTab })
+  const { items: filteredResults, error: filterError } = useServerFilteredList(
+    requests,
+    filterQuery,
+    onFilterRequests,
+  )
+  const filtered = filteredResults ?? EMPTY_SERVER_LIST
 
   return (
     <Card className="border-border/80 shadow-xs">
+      {filterError && (
+        <div role="alert" className="mx-4 mt-4 rounded-lg border border-rose-200 bg-rose-50 px-4 py-2.5 text-sm text-rose-800">
+          {filterError}
+        </div>
+      )}
       <CardHeader className="flex flex-col gap-3 pb-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-start gap-2.5">
           <span className="mt-0.5 inline-flex size-8 shrink-0 items-center justify-center rounded-lg bg-[#175441]/10 text-[#175441]">
@@ -72,7 +88,9 @@ export function StockRequestsPanel({
               </CardTitle>
             </div>
             <CardDescription className="text-xs">
-              Review and approve or reject inventory manager stock requests.
+              {canManageApprovals
+                ? 'Review and approve or reject inventory manager stock requests.'
+                : 'Track your submitted stock requests. Approved requests appear in Incoming Stock.'}
             </CardDescription>
           </div>
         </div>
@@ -146,34 +164,37 @@ export function StockRequestsPanel({
                   </p>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-3 shrink-0">
+                {canManageApprovals && (
+                <div className="flex flex-wrap items-center gap-1.5 shrink-0">
 
                   {req.status === 'Pending' && (
                     <div className="flex items-center gap-1.5">
                       <Button
                         type="button"
-                        size="sm"
+                        variant="ghost"
+                        size="icon"
                         disabled={!hasEnoughStock}
                         onClick={() => onApprove(req.id)}
-                        className="h-8 bg-[#175441] px-2.5 text-xs text-white hover:bg-[#114233]"
+                        aria-label={`Approve request ${code}`}
                         title={
                           hasEnoughStock
-                            ? 'Approve request'
+                            ? 'Approve Request'
                             : 'Insufficient central stock to approve'
                         }
+                        className="size-8 text-[#175441] hover:bg-[#175441]/10 hover:text-[#175441] disabled:opacity-40"
                       >
-                        <Check className="size-3.5" aria-hidden="true" />
-                        Approve
+                        <Check className="size-4" aria-hidden="true" />
                       </Button>
                       <Button
                         type="button"
-                        size="sm"
-                        variant="outline"
+                        variant="ghost"
+                        size="icon"
                         onClick={() => onReject(req.id)}
-                        className="h-8 border-rose-200 px-2.5 text-xs text-rose-700 hover:bg-rose-50 hover:text-rose-800"
+                        aria-label={`Reject request ${code}`}
+                        title="Reject Request"
+                        className="size-8 text-rose-600 hover:bg-rose-50 hover:text-rose-700"
                       >
-                        <X className="size-3.5" aria-hidden="true" />
-                        Reject
+                        <X className="size-4" aria-hidden="true" />
                       </Button>
                     </div>
                   )}
@@ -181,15 +202,18 @@ export function StockRequestsPanel({
                   {req.status === 'Approved' && (
                     <Button
                       type="button"
-                      size="sm"
+                      variant="ghost"
+                      size="icon"
                       onClick={() => onOpenTransferForRequest(req)}
-                      className="h-8 bg-[#175441] px-3 text-xs text-white hover:bg-[#114233]"
+                      aria-label={`Transfer stock for ${code}`}
+                      title="Transfer Stock"
+                      className="size-8 text-[#175441] hover:bg-[#175441]/10 hover:text-[#175441]"
                     >
-                      <ArrowRightLeft className="size-3.5" aria-hidden="true" />
-                      Transfer Stock
+                      <ArrowRightLeft className="size-4" aria-hidden="true" />
                     </Button>
                   )}
                 </div>
+                )}
               </div>
             )
           })

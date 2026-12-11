@@ -31,7 +31,10 @@ interface CustomerFormModalProps {
   onOpenChange: (open: boolean) => void
   /** Pass an existing customer to prefill for Edit mode; omit/null for Add mode. */
   initialCustomer?: CustomerRecord | null
-  onSubmitCustomer: (values: CustomerFormValues, existingId?: string) => void
+  onSubmitCustomer: (
+    values: CustomerFormValues,
+    existingId?: string,
+  ) => void | Promise<void>
 }
 
 const EMPTY_FORM: CustomerFormValues = {
@@ -96,7 +99,10 @@ export function CustomerFormModal({
 interface CustomerFormBodyProps {
   initialCustomer?: CustomerRecord | null
   onClose: () => void
-  onSubmitCustomer: (values: CustomerFormValues, existingId?: string) => void
+  onSubmitCustomer: (
+    values: CustomerFormValues,
+    existingId?: string,
+  ) => void | Promise<void>
 }
 
 function CustomerFormBody({
@@ -181,7 +187,7 @@ function CustomerFormBody({
     }))
   }
 
-  const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
 
     const formErrors = validateCustomerForm(values)
@@ -229,11 +235,16 @@ function CustomerFormBody({
       billingPincode: normalizeDigits(values.billingPincode),
     }
 
-    window.setTimeout(() => {
-      setIsSaving(false)
-      onSubmitCustomer(sanitizedValues, initialCustomer?.id)
+    try {
+      await onSubmitCustomer(sanitizedValues, initialCustomer?.id)
       onClose()
-    }, 350)
+    } catch (err) {
+      setSubmitAttemptError(
+        err instanceof Error ? err.message : 'Failed to save customer.',
+      )
+    } finally {
+      setIsSaving(false)
+    }
   }
 
   return (
@@ -251,7 +262,7 @@ function CustomerFormBody({
         </DialogDescription>
       </DialogHeader>
 
-      <form onSubmit={handleSubmit} noValidate className="space-y-4">
+      <form onSubmit={(e) => void handleSubmit(e)} noValidate className="space-y-4">
         {submitAttemptError && (
           <p
             role="alert"

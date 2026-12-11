@@ -110,6 +110,35 @@ export function JobCardDetailModal({
                   <Phone className="size-3.5" aria-hidden="true" />
                   <span>{jobCard.customerPhone}</span>
                 </div>
+                {jobCard.customerEmail && (
+                  <div className="text-muted-foreground">
+                    {jobCard.customerEmail}
+                  </div>
+                )}
+                {(jobCard.billingAddress ||
+                  jobCard.billingCity ||
+                  jobCard.billingCountry ||
+                  jobCard.billingPincode ||
+                  jobCard.customerGstin) && (
+                  <div className="mt-2 border-t border-border/70 pt-2 text-muted-foreground">
+                    <div className="font-semibold text-foreground">
+                      Billing Details
+                    </div>
+                    <div>
+                      {[
+                        jobCard.billingAddress,
+                        jobCard.billingCity,
+                        jobCard.billingCountry,
+                        jobCard.billingPincode,
+                      ]
+                        .filter(Boolean)
+                        .join(', ') || 'Address not provided'}
+                    </div>
+                    {jobCard.customerGstin && (
+                      <div>GSTIN: {jobCard.customerGstin}</div>
+                    )}
+                  </div>
+                )}
               </div>
 
               <div className="flex flex-col gap-1 text-xs">

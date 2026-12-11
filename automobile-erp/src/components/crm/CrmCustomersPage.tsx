@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import { CheckCircle2, Plus, RotateCcw, Search, Users } from 'lucide-react'
+import { BookAppointmentModal } from '@/components/appointments/BookAppointmentModal'
 import { CustomerDetailsModal } from '@/components/crm/CustomerDetailsModal'
 import { CustomerFormModal } from '@/components/crm/CustomerFormModal'
 import { CustomersTable } from '@/components/crm/CustomersTable'
@@ -10,6 +11,15 @@ import { Input } from '@/components/ui/input'
 import { SelectField } from '@/components/ui/select-field'
 import { INITIAL_CUSTOMERS } from '@/data/crm-customers-data'
 import { useDebounce } from '@/hooks/use-debounce'
+import {
+  EMPTY_SERVER_LIST,
+  useServerFilteredList,
+} from '@/hooks/use-server-filtered-list'
+import { buildListQuery } from '@/lib/list-query'
+import type {
+  AppointmentRecord,
+  CreateAppointmentValues,
+} from '@/types/appointments'
 import {
   LEAD_STATUSES,
   type CustomerFormValues,
@@ -22,13 +32,32 @@ import {
 interface CrmCustomersPageProps {
   globalSearchQuery?: string
   customers?: CustomerRecord[]
+  appointments?: AppointmentRecord[]
+  availableBranches?: string[]
+  operatorName?: string
   onCustomersChange?: React.Dispatch<React.SetStateAction<CustomerRecord[]>>
+  onCreateCustomer?: (values: CustomerFormValues) => Promise<CustomerRecord>
+  onUpdateCustomer?: (
+    id: string,
+    values: CustomerFormValues,
+  ) => Promise<CustomerRecord>
+  onUpdateLeadStatus?: (id: string, leadStatus: LeadStatus) => Promise<void>
+  onBookAppointment?: (values: CreateAppointmentValues) => Promise<void>
+  onFilterCustomers: (query: string) => Promise<CustomerRecord[]>
 }
 
 export function CrmCustomersPage({
   globalSearchQuery = '',
   customers: controlledCustomers,
+  appointments = [],
+  availableBranches = [],
+  operatorName = '',
   onCustomersChange,
+  onCreateCustomer,
+  onUpdateCustomer,
+  onUpdateLeadStatus,
+  onBookAppointment,
+  onFilterCustomers,
 }: CrmCustomersPageProps) {
   const [internalCustomers, setInternalCustomers] =
     useState<CustomerRecord[]>(INITIAL_CUSTOMERS)
@@ -53,7 +82,24 @@ export function CrmCustomersPage({
   const [viewingCustomer, setViewingCustomer] = useState<CustomerRecord | null>(null)
   const [formOpen, setFormOpen] = useState(false)
   const [editingCustomer, setEditingCustomer] = useState<CustomerRecord | null>(null)
+  const [bookingLead, setBookingLead] = useState<CustomerRecord | null>(null)
   const [toastMessage, setToastMessage] = useState<string | null>(null)
+
+  const completedLeadIds = useMemo(
+    () =>
+      new Set(
+        appointments
+          .filter(
+            (a) =>
+              Boolean(a.customerId) &&
+              (a.status === 'Completed' ||
+                a.status === 'Converted' ||
+                a.status === 'Cancelled'),
+          )
+          .map((a) => a.customerId as string),
+      ),
+    [appointments],
+  )
 
   const cityOptions = useMemo(() => {
     const cities = Array.from(new Set(customers.map((c) => c.city))).sort()
@@ -64,43 +110,16 @@ export function CrmCustomersPage({
     .trim()
     .toLowerCase()
 
-  const filteredCustomers = useMemo(() => {
-    return customers.filter((customer) => {
-      const matchesQuery =
-        !effectiveSearch ||
-        customer.name.toLowerCase().includes(effectiveSearch) ||
-        customer.id.toLowerCase().includes(effectiveSearch) ||
-        customer.mobile.includes(effectiveSearch) ||
-        customer.alternateMobile.includes(effectiveSearch) ||
-        customer.email.toLowerCase().includes(effectiveSearch) ||
-        customer.city.toLowerCase().includes(effectiveSearch) ||
-        customer.pincode.includes(effectiveSearch)
-
-      const matchesStatus =
-        statusFilter === 'All' || customer.status === statusFilter
-      const matchesLeadStatus =
-        leadStatusFilter === 'All' ||
-        (customer.leadStatus ?? 'Follow Up') === leadStatusFilter
-      const matchesGender =
-        genderFilter === 'All' || customer.gender === genderFilter
-      const matchesCity = cityFilter === 'All' || customer.city === cityFilter
-
-      return (
-        matchesQuery &&
-        matchesStatus &&
-        matchesLeadStatus &&
-        matchesGender &&
-        matchesCity
-      )
-    })
-  }, [
-    customers,
-    effectiveSearch,
-    statusFilter,
-    leadStatusFilter,
-    genderFilter,
-    cityFilter,
-  ])
+  const filterQuery = buildListQuery({
+    search: effectiveSearch,
+    status: statusFilter,
+    leadStatus: leadStatusFilter,
+    gender: genderFilter,
+    city: cityFilter,
+  })
+  const { items: filteredResults, error: filterError } =
+    useServerFilteredList(customers, filterQuery, onFilterCustomers)
+  const filteredCustomers = filteredResults ?? EMPTY_SERVER_LIST
 
   const totalPages = Math.max(1, Math.ceil(filteredCustomers.length / pageSize))
   const safePage = Math.min(currentPage, totalPages)
@@ -136,8 +155,16 @@ export function CrmCustomersPage({
     setFormOpen(true)
   }
 
-  const handleSubmitCustomer = (values: CustomerFormValues, existingId?: string) => {
+  const handleSubmitCustomer = async (
+    values: CustomerFormValues,
+    existingId?: string,
+  ) => {
     if (existingId) {
+      if (onUpdateCustomer) {
+        const updated = await onUpdateCustomer(existingId, values)
+        setToastMessage(`Updated profile for ${updated.name}.`)
+        return
+      }
       setCustomers((prev) =>
         prev.map((item) =>
           item.id === existingId
@@ -151,6 +178,15 @@ export function CrmCustomersPage({
       )
       setToastMessage(`Updated profile for ${values.name} (${existingId}).`)
     } else {
+      if (onCreateCustomer) {
+        const created = await onCreateCustomer({
+          ...values,
+          leadStatus: values.leadStatus ?? 'Follow Up',
+        })
+        setCurrentPage(1)
+        setToastMessage(`Added new lead ${created.name}.`)
+        return
+      }
       const nextNum =
         customers.reduce((max, item) => {
           const num = Number(item.id.replace(/\D/g, ''))
@@ -170,16 +206,20 @@ export function CrmCustomersPage({
     }
   }
 
-  const handleLeadStatusChange = (
+  const handleLeadStatusChange = async (
     customerId: string,
     nextLeadStatus: LeadStatus,
   ) => {
     const target = customers.find((c) => c.id === customerId)
-    setCustomers((prev) =>
-      prev.map((item) =>
-        item.id === customerId ? { ...item, leadStatus: nextLeadStatus } : item,
-      ),
-    )
+    if (onUpdateLeadStatus) {
+      await onUpdateLeadStatus(customerId, nextLeadStatus)
+    } else {
+      setCustomers((prev) =>
+        prev.map((item) =>
+          item.id === customerId ? { ...item, leadStatus: nextLeadStatus } : item,
+        ),
+      )
+    }
     if (target) {
       setToastMessage(
         nextLeadStatus === 'Converted'
@@ -198,6 +238,11 @@ export function CrmCustomersPage({
 
   return (
     <div className="flex flex-col gap-5">
+      {filterError && (
+        <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-2.5 text-sm text-rose-800">
+          {filterError}
+        </div>
+      )}
       {/* Header & Add Customer CTA */}
       <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
         <div>
@@ -400,9 +445,15 @@ export function CrmCustomersPage({
         <CardContent className="px-4 pb-5 sm:px-6">
           <CustomersTable
             customers={paginatedCustomers}
+            completedLeadIds={completedLeadIds}
             onViewCustomer={(customer) => setViewingCustomer(customer)}
             onEditCustomer={handleOpenEditModal}
-            onLeadStatusChange={handleLeadStatusChange}
+            onLeadStatusChange={(id, status) => {
+              void handleLeadStatusChange(id, status)
+            }}
+            onBookAppointment={
+              onBookAppointment ? (lead) => setBookingLead(lead) : undefined
+            }
           />
 
           <DataTablePagination
@@ -437,6 +488,24 @@ export function CrmCustomersPage({
         initialCustomer={editingCustomer}
         onSubmitCustomer={handleSubmitCustomer}
       />
+
+      {onBookAppointment && (
+        <BookAppointmentModal
+          open={Boolean(bookingLead)}
+          onOpenChange={(isOpen) => {
+            if (!isOpen) setBookingLead(null)
+          }}
+          initialLead={bookingLead}
+          availableBranches={availableBranches}
+          bookedBy={operatorName}
+          onSubmitAppointment={async (values) => {
+            await onBookAppointment(values)
+            setToastMessage(
+              `Booked appointment for ${values.customerName} on ${values.appointmentDate} (${values.timeSlot}).`,
+            )
+          }}
+        />
+      )}
     </div>
   )
 }

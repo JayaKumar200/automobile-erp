@@ -10,6 +10,7 @@ import {
   Trash2,
   User,
 } from 'lucide-react'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { DatePicker } from '@/components/ui/date-picker'
@@ -32,6 +33,7 @@ import {
   SERVICE_PRESETS,
 } from '@/data/invoices-data'
 import { getTodayIso } from '@/lib/date-utils'
+import { detectInterStateSupply } from '@/lib/invoice-pdf'
 import type { CustomerRecord } from '@/types/crm'
 import type {
   InvoiceLineItem,
@@ -41,6 +43,7 @@ import type {
   PaymentMethod,
 } from '@/types/invoices'
 import type { JobCardItem } from '@/types/job-cards'
+import type { OfficeSettings } from '@/types/settings'
 import type { VehicleRecord } from '@/types/vehicles'
 import type { VehicleSaleItem } from '@/types/vehicle-sales'
 
@@ -51,6 +54,7 @@ interface CreateInvoiceViewProps {
   jobCards?: JobCardItem[]
   existingInvoices?: InvoiceRecord[]
   availableBranches?: string[]
+  officeSettings?: Pick<OfficeSettings, 'gstin' | 'state'>
   suggestedInvoiceNumber: string
   initialDraft?: InvoiceRecord | null
   onCancel: () => void
@@ -93,6 +97,7 @@ export function CreateInvoiceView({
   jobCards = [],
   existingInvoices = [],
   availableBranches = [],
+  officeSettings = { gstin: '', state: 'Tamil Nadu' },
   suggestedInvoiceNumber,
   initialDraft,
   onCancel,
@@ -1149,10 +1154,29 @@ export function CreateInvoiceView({
         </Card>
 
         <Card className="border-border/80 bg-card">
-          <CardHeader className="pb-3">
+          <CardHeader className="flex flex-row items-center justify-between gap-2 pb-3">
             <CardTitle className="text-base font-semibold">
               Invoice Summary
             </CardTitle>
+            <Badge
+              variant={
+                detectInterStateSupply(
+                  billingAddress,
+                  customerGstin,
+                  officeSettings,
+                )
+                  ? 'info'
+                  : 'success'
+              }
+            >
+              {detectInterStateSupply(
+                billingAddress,
+                customerGstin,
+                officeSettings,
+              )
+                ? 'Inter-State (IGST)'
+                : 'Within State (CGST + SGST)'}
+            </Badge>
           </CardHeader>
           <CardContent className="space-y-2.5 text-sm">
             <SummaryRow
@@ -1163,10 +1187,27 @@ export function CreateInvoiceView({
               label="Total Discount"
               value={`- ₹${Math.round(summary.discountAmount).toLocaleString('en-IN')}`}
             />
-            <SummaryRow
-              label="Total GST (CGST + SGST)"
-              value={`₹${Math.round(summary.gstAmount).toLocaleString('en-IN')}`}
-            />
+            {detectInterStateSupply(
+              billingAddress,
+              customerGstin,
+              officeSettings,
+            ) ? (
+              <SummaryRow
+                label="IGST (Inter-State)"
+                value={`₹${Math.round(summary.gstAmount).toLocaleString('en-IN')}`}
+              />
+            ) : (
+              <>
+                <SummaryRow
+                  label="CGST"
+                  value={`₹${Math.round(summary.gstAmount / 2).toLocaleString('en-IN')}`}
+                />
+                <SummaryRow
+                  label="SGST"
+                  value={`₹${(Math.round(summary.gstAmount) - Math.round(summary.gstAmount / 2)).toLocaleString('en-IN')}`}
+                />
+              </>
+            )}
             <div className="flex items-center justify-between border-t border-border pt-2.5 text-base font-semibold text-foreground">
               <span>Grand Total</span>
               <span className="font-mono text-[#175441]">

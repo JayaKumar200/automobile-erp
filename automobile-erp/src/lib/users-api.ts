@@ -1,9 +1,7 @@
 import { getStoredAuthSession } from '@/lib/auth-api'
+import { withListQuery } from '@/lib/list-query'
+import { API_BASE_URL } from '@/lib/utils'
 import type { ErpUserFormValues, ErpUserRecord } from '@/types/users'
-
-const API_BASE_URL = (
-  import.meta.env.VITE_API_BASE_URL || 'http://localhost:3000'
-).replace(/\/+$/, '')
 
 interface ApiResponse<T> {
   success: boolean
@@ -55,9 +53,10 @@ async function requestUsers<T>(
 
 export async function fetchUsersApi(
   tokenOverride?: string,
+  query?: string,
 ): Promise<ErpUserRecord[]> {
   const data = await requestUsers<{ users: ErpUserRecord[] }>(
-    '/api/users',
+    withListQuery('/api/users', query),
     { method: 'GET' },
     tokenOverride,
   )
@@ -105,3 +104,4 @@ export async function deleteUserApi(
     tokenOverride,
   )
 }
+

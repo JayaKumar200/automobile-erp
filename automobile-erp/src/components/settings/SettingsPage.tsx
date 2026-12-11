@@ -35,7 +35,7 @@ import type {
 interface SettingsPageProps {
   settings: OfficeSettings
   operatorName: string
-  onSaveSettings: (next: OfficeSettings) => void
+  onSaveSettings: (next: OfficeSettings) => void | Promise<void>
   workshopBays: WorkshopBayItem[]
   workshopTechnicians: WorkshopTechnicianItem[]
   availableBranches: string[]
@@ -130,6 +130,7 @@ export function SettingsPage({
   const [errors, setErrors] = useState<SettingsErrors>({})
   const [isSaving, setIsSaving] = useState(false)
   const [toast, setToast] = useState<string | null>(null)
+  const [saveError, setSaveError] = useState<string | null>(null)
   const [removeAssetTarget, setRemoveAssetTarget] = useState<
     'logoUrl' | 'profileImageUrl' | null
   >(null)
@@ -179,8 +180,9 @@ export function SettingsPage({
     setToast(null)
   }
 
-  const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
+    setSaveError(null)
     const nextErrors = validateSettings(values)
     setErrors(nextErrors)
     if (Object.keys(nextErrors).length > 0) {
@@ -209,17 +211,22 @@ export function SettingsPage({
       upiId: values.upiId.trim(),
     }
 
-    window.setTimeout(() => {
-      setIsSaving(false)
-      onSaveSettings(sanitized)
+    try {
+      await onSaveSettings(sanitized)
       setValues(sanitized)
-      setToast('Office branding, address, and bank settings saved.')
-    }, 350)
+      setToast('Office branding, address, and bank settings saved to database.')
+    } catch (err) {
+      setSaveError(
+        err instanceof Error ? err.message : 'Failed to save office settings.',
+      )
+    } finally {
+      setIsSaving(false)
+    }
   }
 
   return (
     <div className="flex flex-col gap-6">
-    <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-5">
+    <form onSubmit={(e) => void handleSubmit(e)} noValidate className="flex flex-col gap-5">
       <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
         <div>
           <h1 className="text-xl font-semibold tracking-tight text-foreground">
@@ -257,6 +264,16 @@ export function SettingsPage({
           </Button>
         </div>
       </div>
+
+      {saveError && (
+        <div
+          role="alert"
+          className="flex items-center gap-2 rounded-lg border border-rose-200 bg-rose-50 px-4 py-2.5 text-sm text-rose-800"
+        >
+          <AlertCircle className="size-4 shrink-0" aria-hidden="true" />
+          <span>{saveError}</span>
+        </div>
+      )}
 
       {toast && (
         <div

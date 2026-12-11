@@ -1,6 +1,7 @@
 const mongoose = require('mongoose');
 const User = require('../model/user.model');
 const userView = require('../view/user.view');
+const { readQueryFilters, addSearchFilter } = require('./queryFilters');
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -32,7 +33,23 @@ function normalizeModules(raw) {
 
 async function listUsers(req, res) {
   try {
-    const users = await User.find({}).sort({ createdAt: -1 }).lean();
+    const parsed = readQueryFilters(req, {
+      search: {},
+      role: {},
+      status: { values: ['Active', 'Inactive'] },
+    });
+    if (parsed.error) return userView.sendError(res, 400, parsed.error);
+    const { search, role, status } = parsed.values;
+    const filter = {};
+    if (role) filter.role = role;
+    if (status) filter.status = status;
+    addSearchFilter(
+      filter,
+      search,
+      ['name', 'email', 'mobile', 'role', 'branch'],
+      true,
+    );
+    const users = await User.find(filter).sort({ createdAt: -1 }).lean();
     return userView.sendUsersList(res, users);
   } catch (error) {
     console.error('List users error:', error);
@@ -296,3 +313,4 @@ module.exports = {
   updateUser,
   deleteUser,
 };
+

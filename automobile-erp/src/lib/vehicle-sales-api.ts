@@ -1,13 +1,11 @@
 import { getStoredAuthSession } from '@/lib/auth-api'
+import { withListQuery } from '@/lib/list-query'
+import { API_BASE_URL } from '@/lib/utils'
 import type {
   VehicleSaleFormValues,
   VehicleSaleItem,
   VehicleSaleStage,
 } from '@/types/vehicle-sales'
-
-const API_BASE_URL = (
-  import.meta.env.VITE_API_BASE_URL || 'http://localhost:3000'
-).replace(/\/+$/, '')
 
 interface ApiResponse<T> {
   success: boolean
@@ -101,9 +99,10 @@ function serializePayload(values: VehicleSaleFormValues) {
 
 export async function fetchVehicleSalesApi(
   token?: string,
+  query?: string,
 ): Promise<VehicleSaleItem[]> {
   const { data } = await requestSales<{ vehicleSales: VehicleSaleItem[] }>(
-    '/api/vehicle-sales?limit=100',
+    withListQuery('/api/vehicle-sales', `limit=100${query ? `&${query}` : ''}`),
     { method: 'GET' },
     token,
   )

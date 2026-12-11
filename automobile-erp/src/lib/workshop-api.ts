@@ -1,14 +1,11 @@
 import { getStoredAuthSession } from '@/lib/auth-api'
+import { API_BASE_URL } from '@/lib/utils'
 import type {
   WorkshopBayFormValues,
   WorkshopBayItem,
   WorkshopTechnicianFormValues,
   WorkshopTechnicianItem,
 } from '@/types/workshop'
-
-const API_BASE_URL = (
-  import.meta.env.VITE_API_BASE_URL || 'http://localhost:3000'
-).replace(/\/+$/, '')
 
 interface ApiResponse<T> {
   success: boolean

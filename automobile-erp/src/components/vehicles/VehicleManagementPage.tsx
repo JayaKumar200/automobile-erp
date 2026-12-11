@@ -22,7 +22,12 @@ import {
   INITIAL_VEHICLES,
 } from '@/data/vehicles-data'
 import { useDebounce } from '@/hooks/use-debounce'
+import {
+  EMPTY_SERVER_LIST,
+  useServerFilteredList,
+} from '@/hooks/use-server-filtered-list'
 import { formatShortDate } from '@/lib/date-utils'
+import { buildListQuery } from '@/lib/list-query'
 import { cn } from '@/lib/utils'
 import type {
   FuelType,
@@ -33,8 +38,15 @@ import type {
 
 interface VehicleManagementPageProps {
   globalSearchQuery?: string
+  onFilterVehicles: (query: string) => Promise<VehicleRecord[]>
   vehicles?: VehicleRecord[]
+  canTrackService?: boolean
   onVehiclesChange?: React.Dispatch<React.SetStateAction<VehicleRecord[]>>
+  onCreateVehicle?: (payload: Omit<VehicleRecord, 'id'>) => Promise<VehicleRecord>
+  onUpdateVehicle?: (
+    id: string,
+    updates: Partial<VehicleRecord>,
+  ) => Promise<VehicleRecord>
 }
 
 function getInsuranceVariant(status: InsuranceStatus) {
@@ -50,8 +62,12 @@ function getInsuranceVariant(status: InsuranceStatus) {
 
 export function VehicleManagementPage({
   globalSearchQuery = '',
+  onFilterVehicles,
   vehicles: controlledVehicles,
+  canTrackService = false,
   onVehiclesChange,
+  onCreateVehicle,
+  onUpdateVehicle,
 }: VehicleManagementPageProps) {
   const [internalVehicles, setInternalVehicles] =
     useState<VehicleRecord[]>(INITIAL_VEHICLES)
@@ -76,23 +92,14 @@ export function VehicleManagementPage({
   const debouncedGlobal = useDebounce(globalSearchQuery, 300)
   const effectiveSearch = (debouncedSearch || debouncedGlobal).trim().toLowerCase()
 
-  const filteredVehicles = useMemo(() => {
-    return vehicles.filter((v) => {
-      const matchesQuery =
-        !effectiveSearch ||
-        v.regNo.toLowerCase().includes(effectiveSearch) ||
-        v.model.toLowerCase().includes(effectiveSearch) ||
-        v.vin.toLowerCase().includes(effectiveSearch) ||
-        v.engineNumber.toLowerCase().includes(effectiveSearch) ||
-        v.ownerName.toLowerCase().includes(effectiveSearch)
-
-      const matchesFuel = fuelFilter === 'All' || v.fuelType === fuelFilter
-      const matchesInsurance =
-        insuranceFilter === 'All' || v.insuranceStatus === insuranceFilter
-
-      return matchesQuery && matchesFuel && matchesInsurance
-    })
-  }, [vehicles, effectiveSearch, fuelFilter, insuranceFilter])
+  const filterQuery = buildListQuery({
+    search: effectiveSearch,
+    fuelType: fuelFilter,
+    insuranceStatus: insuranceFilter,
+  })
+  const { items: filteredResults, error: filterError } =
+    useServerFilteredList(vehicles, filterQuery, onFilterVehicles)
+  const filteredVehicles = filteredResults ?? EMPTY_SERVER_LIST
 
   const totalPages = Math.max(1, Math.ceil(filteredVehicles.length / pageSize))
   const safePage = Math.min(currentPage, totalPages)
@@ -110,8 +117,7 @@ export function VehicleManagementPage({
     )
   }, [vehicles, selectedVehicleId, filteredVehicles])
 
-  const handleAddVehicle = (values: VehicleFormValues) => {
-    const newId = `VEH-${vehicles.length + 1}`
+  const handleAddVehicle = async (values: VehicleFormValues) => {
     const badgeLabel =
       values.insuranceStatus === 'Valid'
         ? `Valid • ${values.insuranceExpiryLabel.replace(/^Exp\s*/i, '')}`
@@ -119,8 +125,7 @@ export function VehicleManagementPage({
           ? 'Expiring • <30d'
           : 'Expired'
 
-    const newRecord: VehicleRecord = {
-      id: newId,
+    const payload: Omit<VehicleRecord, 'id'> = {
       regNo: values.regNo,
       model: values.model,
       year: Number(values.year),
@@ -129,6 +134,12 @@ export function VehicleManagementPage({
       engineSpec: values.engineSpec,
       ownerName: values.ownerName,
       ownerPhone: values.ownerPhone,
+      ownerEmail: values.ownerEmail.trim().toLowerCase(),
+      billingAddress: values.billingAddress.trim(),
+      billingCity: values.billingCity.trim(),
+      billingCountry: values.billingCountry.trim(),
+      billingPincode: values.billingPincode.trim(),
+      customerGstin: values.customerGstin.trim().toUpperCase(),
       vin: values.vin,
       engineNumber: values.engineNumber,
       odometerKm: Number(values.odometerKm),
@@ -154,6 +165,16 @@ export function VehicleManagementPage({
       ],
     }
 
+    if (onCreateVehicle) {
+      const created = await onCreateVehicle(payload)
+      setSelectedVehicleId(created.id)
+      setCurrentPage(1)
+      setToast(`Vehicle ${created.regNo} (${created.model}) saved to database.`)
+      return
+    }
+
+    const newId = `VEH-${vehicles.length + 1}`
+    const newRecord: VehicleRecord = { id: newId, ...payload }
     setVehicles((prev) => [newRecord, ...prev])
     setSelectedVehicleId(newId)
     setCurrentPage(1)
@@ -161,54 +182,79 @@ export function VehicleManagementPage({
   }
 
   const handleToggleRcVerify = (vehicleId: string) => {
-    setVehicles((prev) =>
-      prev.map((v) =>
-        v.id === vehicleId ? { ...v, rcVerified: !v.rcVerified } : v,
-      ),
-    )
+    const target = vehicles.find((v) => v.id === vehicleId)
+    if (!target) return
+    const nextVerified = !target.rcVerified
+    if (onUpdateVehicle) {
+      void onUpdateVehicle(vehicleId, { rcVerified: nextVerified })
+    } else {
+      setVehicles((prev) =>
+        prev.map((v) =>
+          v.id === vehicleId ? { ...v, rcVerified: nextVerified } : v,
+        ),
+      )
+    }
     setToast('RC document verification status updated.')
   }
 
   const handleAdvanceServiceStage = (vehicleId: string) => {
-    setVehicles((prev) =>
-      prev.map((v) => {
-        if (v.id !== vehicleId) return v
-        const nextActiveIndex = v.serviceStages.findIndex((s) => !s.completed)
-        if (nextActiveIndex === -1) return v
+    const target = vehicles.find((v) => v.id === vehicleId)
+    if (!target) return
+    const nextActiveIndex = target.serviceStages.findIndex((s) => !s.completed)
+    if (nextActiveIndex === -1) return
 
-        const updatedStages = v.serviceStages.map((stage, idx) => {
-          if (idx <= nextActiveIndex) {
-            return { ...stage, completed: true, active: false }
-          }
-          return { ...stage, active: idx === nextActiveIndex + 1 }
-        })
-        const allDone = updatedStages.every((s) => s.completed)
-        return {
-          ...v,
-          serviceStages: updatedStages,
-          serviceStatus: allDone ? 'Ready' : 'In Service',
-        }
-      }),
-    )
+    const updatedStages = target.serviceStages.map((stage, idx) => {
+      if (idx <= nextActiveIndex) {
+        return { ...stage, completed: true, active: false }
+      }
+      return { ...stage, active: idx === nextActiveIndex + 1 }
+    })
+    const allDone = updatedStages.every((s) => s.completed)
+    const nextServiceStatus = allDone ? 'Ready' : 'In Service'
+
+    if (onUpdateVehicle) {
+      void onUpdateVehicle(vehicleId, {
+        serviceStages: updatedStages,
+        serviceStatus: nextServiceStatus,
+      })
+    } else {
+      setVehicles((prev) =>
+        prev.map((v) =>
+          v.id === vehicleId
+            ? {
+                ...v,
+                serviceStages: updatedStages,
+                serviceStatus: nextServiceStatus,
+              }
+            : v,
+        ),
+      )
+    }
   }
 
   const handleToggleInspectionItem = (vehicleId: string, checkpointId: string) => {
-    setVehicles((prev) =>
-      prev.map((v) => {
-        if (v.id !== vehicleId) return v
-        const updated = v.inspectionChecklist.map((item) => {
-          if (item.id !== checkpointId) return item
-          const nextStatus: 'Passed' | 'Attention' | 'Pending' =
-            item.status === 'Passed'
-              ? 'Attention'
-              : item.status === 'Attention'
-                ? 'Pending'
-                : 'Passed'
-          return { ...item, status: nextStatus }
-        })
-        return { ...v, inspectionChecklist: updated }
-      }),
-    )
+    const target = vehicles.find((v) => v.id === vehicleId)
+    if (!target) return
+    const updated = target.inspectionChecklist.map((item) => {
+      if (item.id !== checkpointId) return item
+      const nextStatus: 'Passed' | 'Attention' | 'Pending' =
+        item.status === 'Passed'
+          ? 'Attention'
+          : item.status === 'Attention'
+            ? 'Pending'
+            : 'Passed'
+      return { ...item, status: nextStatus }
+    })
+
+    if (onUpdateVehicle) {
+      void onUpdateVehicle(vehicleId, { inspectionChecklist: updated })
+    } else {
+      setVehicles((prev) =>
+        prev.map((v) =>
+          v.id === vehicleId ? { ...v, inspectionChecklist: updated } : v,
+        ),
+      )
+    }
   }
 
   const hasFilters =
@@ -216,6 +262,11 @@ export function VehicleManagementPage({
 
   return (
     <div className="flex flex-col gap-5">
+      {filterError && (
+        <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-2.5 text-sm text-rose-800">
+          {filterError}
+        </div>
+      )}
       {/* Header matching reference layout */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
@@ -430,6 +481,7 @@ export function VehicleManagementPage({
           {selectedVehicle ? (
             <VehicleDetailPanel
               vehicle={selectedVehicle}
+              canTrackService={canTrackService}
               onToggleRcVerify={handleToggleRcVerify}
               onAdvanceServiceStage={handleAdvanceServiceStage}
               onToggleInspectionItem={handleToggleInspectionItem}

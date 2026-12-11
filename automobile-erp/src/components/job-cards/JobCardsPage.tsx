@@ -50,6 +50,11 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { useDebounce } from '@/hooks/use-debounce'
+import {
+  EMPTY_SERVER_LIST,
+  useServerFilteredList,
+} from '@/hooks/use-server-filtered-list'
+import { buildListQuery } from '@/lib/list-query'
 import { fetchNextJobCardNumberApi } from '@/lib/job-cards-api'
 import type { CustomerRecord } from '@/types/crm'
 import {
@@ -84,6 +89,7 @@ interface JobCardsPageProps {
   authToken?: string
   globalSearchQuery?: string
   onRefresh: () => Promise<void>
+  onFilterJobCards: (query: string) => Promise<JobCardItem[]>
   onCreateJobCard: (values: JobCardFormValues) => Promise<JobCardItem>
   onUpdateJobCard: (id: string, values: JobCardFormValues) => Promise<JobCardItem>
   onUpdateStatus: (
@@ -120,6 +126,7 @@ export function JobCardsPage({
   authToken,
   globalSearchQuery = '',
   onRefresh,
+  onFilterJobCards,
   onCreateJobCard,
   onUpdateJobCard,
   onUpdateStatus,
@@ -170,25 +177,14 @@ export function JobCardsPage({
     return Array.from(map.values())
   }, [erpUsers, defaultAdvisorName, defaultAdvisorRole])
 
-  const filteredJobCards = useMemo(() => {
-    return jobCards.filter((jc) => {
-      const matchesQuery =
-        !effectiveSearch ||
-        jc.jobCardNumber.toLowerCase().includes(effectiveSearch) ||
-        jc.customerName.toLowerCase().includes(effectiveSearch) ||
-        jc.customerPhone.includes(effectiveSearch) ||
-        jc.vehicleRegNo.toLowerCase().includes(effectiveSearch) ||
-        jc.vehicleModel.toLowerCase().includes(effectiveSearch) ||
-        jc.assignedTechnician.toLowerCase().includes(effectiveSearch) ||
-        jc.serviceBay.toLowerCase().includes(effectiveSearch)
-
-      const matchesStatus = statusFilter === 'All' || jc.status === statusFilter
-      const matchesPriority =
-        priorityFilter === 'All' || jc.priority === priorityFilter
-
-      return matchesQuery && matchesStatus && matchesPriority
-    })
-  }, [jobCards, effectiveSearch, statusFilter, priorityFilter])
+  const filterQuery = buildListQuery({
+    search: effectiveSearch,
+    status: statusFilter,
+    priority: priorityFilter,
+  })
+  const { items: filteredResults, error: filterError } =
+    useServerFilteredList(jobCards, filterQuery, onFilterJobCards)
+  const filteredJobCards = filteredResults ?? EMPTY_SERVER_LIST
 
   const totalPages = Math.max(1, Math.ceil(filteredJobCards.length / pageSize))
   const safePage = Math.min(currentPage, totalPages)
@@ -286,6 +282,12 @@ export function JobCardsPage({
         customerId: jobCard.customerId,
         customerName: jobCard.customerName,
         customerPhone: jobCard.customerPhone,
+        customerEmail: jobCard.customerEmail,
+        billingAddress: jobCard.billingAddress,
+        billingCity: jobCard.billingCity,
+        billingCountry: jobCard.billingCountry,
+        billingPincode: jobCard.billingPincode,
+        customerGstin: jobCard.customerGstin,
         vehicleId: jobCard.vehicleId,
         vehicleRegNo: jobCard.vehicleRegNo,
         vehicleModel: jobCard.vehicleModel,
@@ -332,6 +334,11 @@ export function JobCardsPage({
 
   return (
     <div className="flex flex-col gap-5">
+      {filterError && (
+        <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-2.5 text-sm text-rose-800">
+          {filterError}
+        </div>
+      )}
       {/* Header */}
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>

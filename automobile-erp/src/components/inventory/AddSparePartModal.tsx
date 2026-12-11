@@ -18,7 +18,7 @@ import type { SparePartCategory, SparePartFormValues } from '@/types/spare-parts
 interface AddSparePartModalProps {
   open: boolean
   onOpenChange: (open: boolean) => void
-  onAddPart: (values: SparePartFormValues) => void
+  onAddPart: (values: SparePartFormValues) => void | Promise<void>
 }
 
 type PartErrors = Partial<Record<keyof SparePartFormValues, string>>
@@ -98,7 +98,7 @@ function AddSparePartBody({
   onAddPart,
 }: {
   onClose: () => void
-  onAddPart: (values: SparePartFormValues) => void
+  onAddPart: (values: SparePartFormValues) => void | Promise<void>
 }) {
   const [values, setValues] = useState<SparePartFormValues>({ ...EMPTY_PART })
   const [errors, setErrors] = useState<PartErrors>({})
@@ -112,16 +112,15 @@ function AddSparePartBody({
     setErrors((prev) => ({ ...prev, [field]: undefined }))
   }
 
-  const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     const nextErrors = validatePartForm(values)
     setErrors(nextErrors)
     if (Object.keys(nextErrors).length > 0) return
 
     setIsSaving(true)
-    window.setTimeout(() => {
-      setIsSaving(false)
-      onAddPart({
+    try {
+      await onAddPart({
         ...values,
         name: values.name.trim(),
         sku: values.sku.trim().toUpperCase(),
@@ -130,7 +129,14 @@ function AddSparePartBody({
         binLocation: values.binLocation.trim() || 'Main Store · Rack A',
       })
       onClose()
-    }, 350)
+    } catch (err) {
+      setErrors({
+        name:
+          err instanceof Error ? err.message : 'Failed to save spare part.',
+      })
+    } finally {
+      setIsSaving(false)
+    }
   }
 
   return (
@@ -150,7 +156,7 @@ function AddSparePartBody({
         </div>
       </DialogHeader>
 
-      <form onSubmit={handleSubmit} noValidate className="space-y-4">
+      <form onSubmit={(e) => void handleSubmit(e)} noValidate className="space-y-4">
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div className="space-y-1.5 sm:col-span-2">
             <Label htmlFor="prt-name">

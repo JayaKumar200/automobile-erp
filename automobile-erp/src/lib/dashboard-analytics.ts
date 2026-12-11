@@ -10,6 +10,7 @@ import {
 } from 'lucide-react'
 import type { DateRange } from 'react-day-picker'
 import { getRecentMonthSlots, getTodayIso } from '@/lib/date-utils'
+import type { AppointmentRecord as BookedAppointmentRecord } from '@/types/appointments'
 import type { CustomerRecord } from '@/types/crm'
 import type {
   AppointmentRecord,
@@ -301,7 +302,26 @@ export function deriveRecentJobCards(
 export function deriveTodaysAppointments(
   vehicles: VehicleRecord[],
   stockRequests: StockRequestRecord[],
+  bookedAppointments: BookedAppointmentRecord[] = [],
 ): AppointmentRecord[] {
+  if (bookedAppointments.length > 0) {
+    return bookedAppointments.slice(0, 4).map((apt) => ({
+      id: apt.appointmentCode || apt.id,
+      time: `${apt.appointmentDate} · ${apt.timeSlot}`,
+      vehicle:
+        [apt.vehicleRegNo, apt.vehicleModel].filter(Boolean).join(' · ') ||
+        apt.serviceType,
+      customer: apt.customerName,
+      serviceNote: apt.serviceType,
+      status:
+        apt.status === 'Converted' || apt.status === 'Completed'
+          ? 'Confirmed'
+          : apt.status === 'Cancelled'
+            ? 'Requested'
+            : 'Arrived',
+    }))
+  }
+
   const fromVehicles: AppointmentRecord[] = vehicles.slice(0, 3).map((v) => ({
     id: v.id,
     time: v.timeline[0]?.date ?? 'Today',

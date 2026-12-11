@@ -10,6 +10,7 @@ import {
 } from 'lucide-react'
 import { AddSparePartModal } from '@/components/inventory/AddSparePartModal'
 import { AdjustStockModal } from '@/components/inventory/AdjustStockModal'
+import { RequestStockModal } from '@/components/inventory/RequestStockModal'
 import { SparePartDetailsModal } from '@/components/inventory/SparePartDetailsModal'
 import { StockRequestsPanel } from '@/components/inventory/StockRequestsPanel'
 import { Badge } from '@/components/ui/badge'
@@ -27,7 +28,13 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { useDebounce } from '@/hooks/use-debounce'
+import {
+  EMPTY_SERVER_LIST,
+  useServerFilteredList,
+} from '@/hooks/use-server-filtered-list'
+import { buildListQuery } from '@/lib/list-query'
 import type {
+  CreateStockRequestValues,
   SparePartCategory,
   SparePartFormValues,
   SparePartRecord,
@@ -39,9 +46,15 @@ import type {
 interface SparePartsInventoryPageProps {
   parts: SparePartRecord[]
   requests: StockRequestRecord[]
+  isSuperAdmin?: boolean
+  operatorName?: string
+  availableBranches?: string[]
   globalSearchQuery?: string
-  onAddPart: (values: SparePartFormValues) => SparePartRecord
-  onAdjustPart: (partId: string, values: StockAdjustmentValues) => void
+  onFilterParts: (query: string) => Promise<SparePartRecord[]>
+  onFilterStockRequests: (query: string) => Promise<StockRequestRecord[]>
+  onAddPart: (values: SparePartFormValues) => Promise<SparePartRecord>
+  onAdjustPart: (partId: string, values: StockAdjustmentValues) => Promise<void>
+  onCreateRequest?: (values: CreateStockRequestValues) => Promise<void>
   onApproveRequest: (requestId: string) => void
   onRejectRequest: (requestId: string) => void
   onNavigateToTransfer: (request?: StockRequestRecord) => void
@@ -63,9 +76,15 @@ function getStockStatus(part: SparePartRecord): {
 export function SparePartsInventoryPage({
   parts,
   requests,
+  isSuperAdmin = true,
+  operatorName = 'Inventory Manager',
+  availableBranches = [],
   globalSearchQuery = '',
+  onFilterParts,
+  onFilterStockRequests,
   onAddPart,
   onAdjustPart,
+  onCreateRequest,
   onApproveRequest,
   onRejectRequest,
   onNavigateToTransfer,
@@ -79,6 +98,7 @@ export function SparePartsInventoryPage({
   const [pageSize, setPageSize] = useState(10)
 
   const [addModalOpen, setAddModalOpen] = useState(false)
+  const [requestModalOpen, setRequestModalOpen] = useState(false)
   const [adjustPart, setAdjustPart] = useState<SparePartRecord | null>(null)
   const [detailsPart, setDetailsPart] = useState<SparePartRecord | null>(null)
   const [toast, setToast] = useState<string | null>(null)
@@ -87,24 +107,17 @@ export function SparePartsInventoryPage({
   const debouncedGlobal = useDebounce(globalSearchQuery, 300)
   const effectiveSearch = (debouncedSearch || debouncedGlobal).trim().toLowerCase()
 
-  const filteredParts = useMemo(() => {
-    return parts.filter((part) => {
-      const matchesQuery =
-        !effectiveSearch ||
-        part.name.toLowerCase().includes(effectiveSearch) ||
-        part.barcode.includes(effectiveSearch) ||
-        part.sku.toLowerCase().includes(effectiveSearch) ||
-        part.brand.toLowerCase().includes(effectiveSearch)
-
-      const matchesCategory =
-        categoryFilter === 'All' || part.category === categoryFilter
-
-      const health = getStockStatus(part).label
-      const matchesHealth = healthFilter === 'All' || health === healthFilter
-
-      return matchesQuery && matchesCategory && matchesHealth
-    })
-  }, [parts, effectiveSearch, categoryFilter, healthFilter])
+  const filterQuery = buildListQuery({
+    search: effectiveSearch,
+    category: categoryFilter,
+    health: healthFilter,
+  })
+  const { items: filteredResults, error: filterError } = useServerFilteredList(
+    parts,
+    filterQuery,
+    onFilterParts,
+  )
+  const filteredParts = filteredResults ?? EMPTY_SERVER_LIST
 
   const totalPages = Math.max(1, Math.ceil(filteredParts.length / pageSize))
   const safePage = Math.min(currentPage, totalPages)
@@ -119,6 +132,11 @@ export function SparePartsInventoryPage({
 
   return (
     <div className="flex flex-col gap-5">
+      {filterError && (
+        <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-2.5 text-sm text-rose-800">
+          {filterError}
+        </div>
+      )}
       <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
         <div>
           <h1 className="text-xl font-semibold tracking-tight text-foreground">
@@ -130,24 +148,39 @@ export function SparePartsInventoryPage({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => onNavigateToTransfer()}
-            className="border-[#175441]/40 text-[#175441] hover:bg-[#175441]/10"
-          >
-            <ArrowRightLeft className="size-4" aria-hidden="true" />
-            Stock Transfer
-          </Button>
+          {isSuperAdmin ? (
+            <>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => onNavigateToTransfer()}
+                className="border-[#175441]/40 text-[#175441] hover:bg-[#175441]/10"
+              >
+                <ArrowRightLeft className="size-4" aria-hidden="true" />
+                Stock Transfer
+              </Button>
 
-          <Button
-            type="button"
-            onClick={() => setAddModalOpen(true)}
-            className="bg-[#175441] font-medium text-white hover:bg-[#114233]"
-          >
-            <Plus className="size-4" aria-hidden="true" />
-            Add Spare Parts
-          </Button>
+              <Button
+                type="button"
+                onClick={() => setAddModalOpen(true)}
+                className="bg-[#175441] font-medium text-white hover:bg-[#114233]"
+              >
+                <Plus className="size-4" aria-hidden="true" />
+                Add Spare Parts
+              </Button>
+            </>
+          ) : (
+            onCreateRequest && (
+              <Button
+                type="button"
+                onClick={() => setRequestModalOpen(true)}
+                className="bg-[#175441] font-medium text-white hover:bg-[#114233]"
+              >
+                <Plus className="size-4" aria-hidden="true" />
+                Request Stock
+              </Button>
+            )
+          )}
         </div>
       </div>
 
@@ -176,13 +209,17 @@ export function SparePartsInventoryPage({
       <StockRequestsPanel
         requests={requests}
         parts={parts}
+        onFilterRequests={onFilterStockRequests}
+        canManageApprovals={isSuperAdmin}
         onApprove={(id) => {
           onApproveRequest(id)
-          setToast(`Stock request ${id} approved.`)
+          setToast(
+            'Stock request approved — now visible in Inventory Manager Incoming Stock.',
+          )
         }}
         onReject={(id) => {
           onRejectRequest(id)
-          setToast(`Stock request ${id} rejected.`)
+          setToast('Stock request rejected.')
         }}
         onOpenTransferForRequest={(req) => onNavigateToTransfer(req)}
       />
@@ -348,19 +385,21 @@ export function SparePartsInventoryPage({
                           >
                             <Eye className="size-4" />
                           </Button>
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            onClick={(e) => {
-                              e.stopPropagation()
-                              setAdjustPart(part)
-                            }}
-                            className="h-8 gap-1 px-2.5 text-xs"
-                          >
-                            <SlidersHorizontal className="size-3.5" />
-                            Adjust
-                          </Button>
+                          {isSuperAdmin && (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                setAdjustPart(part)
+                              }}
+                              className="h-8 gap-1 px-2.5 text-xs"
+                            >
+                              <SlidersHorizontal className="size-3.5" />
+                              Adjust
+                            </Button>
+                          )}
                         </div>
                       </TableCell>
                     </TableRow>
@@ -388,8 +427,8 @@ export function SparePartsInventoryPage({
       <AddSparePartModal
         open={addModalOpen}
         onOpenChange={setAddModalOpen}
-        onAddPart={(values) => {
-          const created = onAddPart(values)
+        onAddPart={async (values) => {
+          const created = await onAddPart(values)
           setCurrentPage(1)
           setToast(
             `Added spare part ${created.name} (Barcode: ${created.barcode}).`,
@@ -403,11 +442,27 @@ export function SparePartsInventoryPage({
         onOpenChange={(isOpen) => {
           if (!isOpen) setAdjustPart(null)
         }}
-        onAdjustPart={(partId, values) => {
-          onAdjustPart(partId, values)
+        onAdjustPart={async (partId, values) => {
+          await onAdjustPart(partId, values)
           setToast('Spare part stock and pricing adjusted.')
         }}
       />
+
+      {onCreateRequest && (
+        <RequestStockModal
+          open={requestModalOpen}
+          onOpenChange={setRequestModalOpen}
+          parts={parts}
+          availableBranches={availableBranches}
+          operatorName={operatorName}
+          onSubmit={async (values) => {
+            await onCreateRequest(values)
+            setToast(
+              `Submitted stock request for ${values.requestedQty} × ${values.partName} to Super Admin. Notification sent.`,
+            )
+          }}
+        />
+      )}
 
       <SparePartDetailsModal
         part={detailsPart}
@@ -415,7 +470,7 @@ export function SparePartsInventoryPage({
         onOpenChange={(isOpen) => {
           if (!isOpen) setDetailsPart(null)
         }}
-        onOpenAdjust={(part) => setAdjustPart(part)}
+        onOpenAdjust={isSuperAdmin ? (part) => setAdjustPart(part) : undefined}
       />
     </div>
   )

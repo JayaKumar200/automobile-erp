@@ -1,14 +1,11 @@
 import { getStoredAuthSession } from '@/lib/auth-api'
+import { API_BASE_URL } from '@/lib/utils'
 import type {
   JobCardFormValues,
   JobCardItem,
   JobCardSummaryStats,
   JobCardWorkflowStatus,
 } from '@/types/job-cards'
-
-const API_BASE_URL = (
-  import.meta.env.VITE_API_BASE_URL || 'http://localhost:3000'
-).replace(/\/+$/, '')
 
 interface ApiResponse<T> {
   success: boolean
@@ -117,6 +114,12 @@ function serializePayload(values: JobCardFormValues) {
     customerId: values.customerId,
     customerName: values.customerName.trim(),
     customerPhone: values.customerPhone.trim(),
+    customerEmail: values.customerEmail.trim().toLowerCase(),
+    billingAddress: values.billingAddress.trim(),
+    billingCity: values.billingCity.trim(),
+    billingCountry: values.billingCountry.trim(),
+    billingPincode: values.billingPincode.trim(),
+    customerGstin: values.customerGstin.trim().toUpperCase(),
     vehicleId: values.vehicleId,
     vehicleRegNo: values.vehicleRegNo.trim().toUpperCase(),
     vehicleModel: values.vehicleModel.trim(),

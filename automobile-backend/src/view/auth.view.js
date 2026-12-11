@@ -22,6 +22,15 @@ function sendLoginSuccess(res, { token, user }) {
   });
 }
 
+function sendMeSuccess(res, user) {
+  return res.status(200).json({
+    success: true,
+    data: {
+      user: formatUser(user),
+    },
+  });
+}
+
 function sendLogoutSuccess(res) {
   return res.status(200).json({
     success: true,
@@ -38,6 +47,7 @@ function sendError(res, statusCode, message) {
 
 module.exports = {
   sendLoginSuccess,
+  sendMeSuccess,
   sendLogoutSuccess,
   sendError,
 };

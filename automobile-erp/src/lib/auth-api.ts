@@ -1,3 +1,5 @@
+import { API_BASE_URL } from '@/lib/utils'
+
 export interface AuthUserPayload {
   id?: string
   name: string
@@ -30,10 +32,6 @@ interface LogoutApiResponse {
 
 const AUTH_STORAGE_KEY = 'autopulse_erp_auth_session'
 
-const API_BASE_URL = (
-  import.meta.env.VITE_API_BASE_URL || 'http://localhost:3000'
-).replace(/\/+$/, '')
-
 export function getStoredAuthSession(): AuthSession | null {
   try {
     const raw = window.localStorage.getItem(AUTH_STORAGE_KEY)
@@ -55,7 +53,15 @@ export function getStoredAuthSession(): AuthSession | null {
 
 export function saveAuthSession(session: AuthSession): void {
   try {
-    window.localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(session))
+    const minimalSession = {
+      token: session.token,
+      user: {
+        name: session.user.name,
+        email: session.user.email,
+        role: session.user.role,
+      },
+    }
+    window.localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(minimalSession))
   } catch {
     // Ignore storage quota errors in restricted browsing modes
   }
@@ -99,10 +105,30 @@ export async function loginApi(
     throw new Error(payload?.message || 'Invalid email or password.')
   }
 
-  return {
-    token: payload.data.token,
-    user: payload.data.user,
+    return {
+      token: payload.data.token,
+      user: payload.data.user,
+    }
+}
+
+export async function fetchCurrentUserApi(token: string): Promise<AuthUserPayload> {
+  const response = await fetch(`${API_BASE_URL}/api/auth/me`, {
+    method: 'GET',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+  })
+  const payload = (await response.json().catch(() => null)) as {
+    success?: boolean
+    message?: string
+    data?: { user?: AuthUserPayload }
+  } | null
+
+  if (!response.ok || !payload?.success || !payload.data?.user) {
+    throw new Error(payload?.message || 'Failed to restore authenticated user.')
   }
+  return payload.data.user
 }
 
 export async function logoutApi(token: string): Promise<void> {

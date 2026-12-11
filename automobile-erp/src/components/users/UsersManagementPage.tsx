@@ -29,6 +29,11 @@ import {
 import { UserFormModal } from '@/components/users/UserFormModal'
 import { ERP_MODULE_OPTIONS } from '@/data/users-data'
 import { useDebounce } from '@/hooks/use-debounce'
+import {
+  EMPTY_SERVER_LIST,
+  useServerFilteredList,
+} from '@/hooks/use-server-filtered-list'
+import { buildListQuery } from '@/lib/list-query'
 import type {
   ErpUserFormValues,
   ErpUserRecord,
@@ -46,6 +51,7 @@ interface UsersManagementPageProps {
   loadError?: string | null
   globalSearchQuery?: string
   onRefresh?: () => Promise<void>
+  onFilterUsers: (query: string) => Promise<ErpUserRecord[]>
   onSaveUser: (
     values: ErpUserFormValues,
     existingId?: string,
@@ -62,6 +68,7 @@ export function UsersManagementPage({
   loadError = null,
   globalSearchQuery = '',
   onRefresh,
+  onFilterUsers,
   onSaveUser,
   onDeleteUser,
 }: UsersManagementPageProps) {
@@ -84,21 +91,17 @@ export function UsersManagementPage({
     return Object.fromEntries(ERP_MODULE_OPTIONS.map((m) => [m.id, m.label]))
   }, [])
 
-  const filteredUsers = useMemo(() => {
-    return users.filter((u) => {
-      const matchesQuery =
-        !effectiveSearch ||
-        u.name.toLowerCase().includes(effectiveSearch) ||
-        u.id.toLowerCase().includes(effectiveSearch) ||
-        u.email.toLowerCase().includes(effectiveSearch) ||
-        u.mobile.includes(effectiveSearch) ||
-        u.branch.toLowerCase().includes(effectiveSearch)
-
-      const matchesRole = roleFilter === 'All' || u.role === roleFilter
-      const matchesStatus = statusFilter === 'All' || u.status === statusFilter
-      return matchesQuery && matchesRole && matchesStatus
-    })
-  }, [users, effectiveSearch, roleFilter, statusFilter])
+  const filterQuery = buildListQuery({
+    search: effectiveSearch,
+    role: roleFilter,
+    status: statusFilter,
+  })
+  const { items: filteredResults, error: filterError } = useServerFilteredList(
+    users,
+    filterQuery,
+    onFilterUsers,
+  )
+  const filteredUsers = filteredResults ?? EMPTY_SERVER_LIST
 
   const totalPages = Math.max(1, Math.ceil(filteredUsers.length / pageSize))
   const safePage = Math.min(currentPage, totalPages)
@@ -182,6 +185,11 @@ export function UsersManagementPage({
         >
           <AlertCircle className="size-4 shrink-0" aria-hidden="true" />
           <span>{loadError}</span>
+        </div>
+      )}
+      {filterError && (
+        <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-2.5 text-sm text-rose-800">
+          {filterError}
         </div>
       )}
 

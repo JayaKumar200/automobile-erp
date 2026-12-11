@@ -2,7 +2,6 @@ import { useState } from 'react'
 import {
   AlertCircle,
   ArrowLeft,
-  CarFront,
   Check,
   CheckCircle2,
   Eye,
@@ -252,8 +251,12 @@ export function LoginPage({ onLoginSuccess }: LoginPageProps) {
         <div className="mx-auto flex w-full max-w-[520px] flex-1 flex-col justify-between gap-8">
           <header className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3">
-              <span className="inline-flex size-10 shrink-0 items-center justify-center rounded-xl border border-white/20 bg-white/15 text-white shadow-xs">
-                <CarFront className="size-5" aria-hidden="true" />
+              <span className="inline-flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-white/20 bg-white shadow-xs">
+                <img
+                  src="/automobile-office-logo.jpeg"
+                  alt="Automobile office logo"
+                  className="size-full object-contain"
+                />
               </span>
               <div>
                 <span className="block text-base font-bold leading-tight tracking-tight">

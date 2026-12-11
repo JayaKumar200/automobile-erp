@@ -1,6 +1,7 @@
 import { jsPDF } from 'jspdf'
 import autoTable from 'jspdf-autotable'
 import { calculateLineItemTotals } from '@/data/invoices-data'
+import defaultOfficeLogo from '@/assets/automobile-office-logo.jpeg?inline'
 import type { InvoiceRecord } from '@/types/invoices'
 import type { OfficeSettings } from '@/types/settings'
 
@@ -13,32 +14,137 @@ export interface InvoiceTaxBreakdown {
   totalTaxAmount: number
 }
 
-const OUT_OF_STATE_KEYWORDS: Record<string, string[]> = {
-  maharashtra: ['bengaluru', 'bangalore', 'karnataka', 'delhi', 'chennai', 'hyderabad', 'ahmedabad', 'gujarat', 'kolkata'],
-  karnataka: ['pune', 'mumbai', 'maharashtra', 'delhi', 'chennai', 'hyderabad'],
+const TAMIL_NADU_KEYWORDS = [
+  'tamil nadu',
+  'tamilnadu',
+  'chennai',
+  'coimbatore',
+  'madurai',
+  'trichy',
+  'tiruchirappalli',
+  'salem',
+  'tirunelveli',
+  'erode',
+  'vellore',
+  'thoothukudi',
+  'thanjavur',
+  'hosur',
+  'tiruppur',
+  'kanchipuram',
+  'nagercoil',
+  'karur',
+  'dindigul',
+  'cuddalore',
+]
+
+const OTHER_INDIAN_STATE_KEYWORDS = [
+  'karnataka',
+  'bengaluru',
+  'bangalore',
+  'mysuru',
+  'mysore',
+  'mangalore',
+  'hubli',
+  'kerala',
+  'kochi',
+  'ernakulam',
+  'thiruvananthapuram',
+  'kozhikode',
+  'andhra pradesh',
+  'vijayawada',
+  'visakhapatnam',
+  'tirupati',
+  'telangana',
+  'hyderabad',
+  'warangal',
+  'maharashtra',
+  'mumbai',
+  'pune',
+  'nagpur',
+  'nashik',
+  'delhi',
+  'new delhi',
+  'noida',
+  'gurgaon',
+  'gurugram',
+  'haryana',
+  'gujarat',
+  'ahmedabad',
+  'surat',
+  'vadodara',
+  'rajasthan',
+  'jaipur',
+  'west bengal',
+  'kolkata',
+  'uttar pradesh',
+  'lucknow',
+  'punjab',
+  'chandigarh',
+  'goa',
+  'odisha',
+  'bhubaneswar',
+  'madhya pradesh',
+  'indore',
+  'bhopal',
+  'bihar',
+  'patna',
+  'assam',
+  'guwahati',
+  'puducherry',
+  'pondicherry',
+]
+
+export function detectInterStateSupply(
+  billingAddress: string,
+  customerGstin: string,
+  officeSettings: Pick<OfficeSettings, 'gstin' | 'state'>,
+): boolean {
+  const officeStateCode = officeSettings.gstin.trim().slice(0, 2) || '33'
+  const customerStateCode = customerGstin.trim().slice(0, 2)
+  const officeStateLower = (officeSettings.state || 'Tamil Nadu')
+    .trim()
+    .toLowerCase()
+  const billingLower = billingAddress.toLowerCase()
+
+  if (
+    /^\d{2}$/.test(officeStateCode) &&
+    /^\d{2}$/.test(customerStateCode)
+  ) {
+    return officeStateCode !== customerStateCode
+  }
+
+  const isOfficeTamilNadu =
+    officeStateLower.includes('tamil') || officeStateCode === '33'
+
+  if (isOfficeTamilNadu) {
+    if (OTHER_INDIAN_STATE_KEYWORDS.some((kw) => billingLower.includes(kw))) {
+      return true
+    }
+    if (TAMIL_NADU_KEYWORDS.some((kw) => billingLower.includes(kw))) {
+      return false
+    }
+    // Check 6-digit Indian pincode: Tamil Nadu pincodes start with 60..64
+    const pinMatch = billingLower.match(/\b([1-9]\d{5})\b/)
+    if (pinMatch) {
+      const prefix = Number(pinMatch[1].slice(0, 2))
+      if (prefix >= 60 && prefix <= 64) return false
+      return true
+    }
+    return false
+  }
+
+  return !billingLower.includes(officeStateLower)
 }
 
 export function computeInvoiceTaxBreakdown(
   invoice: InvoiceRecord,
   officeSettings: OfficeSettings,
 ): InvoiceTaxBreakdown {
-  const officeStateCode = officeSettings.gstin.trim().slice(0, 2)
-  const customerStateCode = invoice.customerGstin.trim().slice(0, 2)
-  const officeStateLower = officeSettings.state.trim().toLowerCase()
-  const billingLower = invoice.billingAddress.toLowerCase()
-
-  const matchesOutOfStateCity = (
-    OUT_OF_STATE_KEYWORDS[officeStateLower] ?? []
-  ).some((city) => billingLower.includes(city))
-
-  const hasDistinctStateCode =
-    Boolean(officeStateCode) &&
-    Boolean(customerStateCode) &&
-    /^\d{2}$/.test(officeStateCode) &&
-    /^\d{2}$/.test(customerStateCode) &&
-    officeStateCode !== customerStateCode
-
-  const isInterState = hasDistinctStateCode || matchesOutOfStateCity
+  const isInterState = detectInterStateSupply(
+    invoice.billingAddress,
+    invoice.customerGstin,
+    officeSettings,
+  )
 
   const taxableAmount = Math.max(0, invoice.subtotal - invoice.discountAmount)
   const totalTaxAmount = invoice.gstAmount
@@ -136,6 +242,35 @@ function formatInrPdf(amount: number): string {
   return `Rs. ${Math.round(amount).toLocaleString('en-IN')}`
 }
 
+export function formatOfficeAddressLine(
+  officeSettings: Pick<
+    OfficeSettings,
+    'address' | 'city' | 'state' | 'pincode'
+  >,
+): string {
+  const address = [officeSettings.address, officeSettings.city, officeSettings.state]
+    .map((part) => String(part || '').trim())
+    .filter(Boolean)
+    .join(', ')
+  const pincode = String(officeSettings.pincode || '').trim()
+  return [address, pincode].filter(Boolean).join(' - ')
+}
+
+export function formatOfficeContactLine(
+  officeSettings: Pick<OfficeSettings, 'gstin' | 'phone' | 'email'>,
+): string {
+  const gstin = String(officeSettings.gstin || '').trim()
+  const phone = String(officeSettings.phone || '').trim()
+  const email = String(officeSettings.email || '').trim()
+  return [
+    gstin ? `GSTIN: ${gstin}` : '',
+    phone ? `Ph: ${phone}` : '',
+    email ? `Email: ${email}` : '',
+  ]
+    .filter(Boolean)
+    .join('  |  ')
+}
+
 export function generateInvoicePdf(
   invoice: InvoiceRecord,
   officeSettings: OfficeSettings,
@@ -166,23 +301,24 @@ export function generateInvoicePdf(
   doc.rect(0, 0, pageWidth, 34, 'F')
 
   let officeTextX = margin
+  let officeLogo = defaultOfficeLogo
   if (
-    officeSettings.logoUrl &&
-    (officeSettings.logoUrl.startsWith('data:image/png') ||
-      officeSettings.logoUrl.startsWith('data:image/jpeg') ||
-      officeSettings.logoUrl.startsWith('data:image/jpg'))
+    officeSettings.logoUrl?.startsWith('data:image/png') ||
+    officeSettings.logoUrl?.startsWith('data:image/jpeg') ||
+    officeSettings.logoUrl?.startsWith('data:image/jpg')
   ) {
-    try {
-      const format = officeSettings.logoUrl.startsWith('data:image/png')
-        ? 'PNG'
-        : 'JPEG'
-      doc.setFillColor(255, 255, 255)
-      doc.roundedRect(margin, 6, 18, 18, 2, 2, 'F')
-      doc.addImage(officeSettings.logoUrl, format, margin + 1, 7, 16, 16)
-      officeTextX = margin + 22
-    } catch {
-      officeTextX = margin
-    }
+    officeLogo = officeSettings.logoUrl
+  }
+  if (
+    officeLogo.startsWith('data:image/png') ||
+    officeLogo.startsWith('data:image/jpeg') ||
+    officeLogo.startsWith('data:image/jpg')
+  ) {
+    const format = officeLogo.startsWith('data:image/png') ? 'PNG' : 'JPEG'
+    doc.setFillColor(255, 255, 255)
+    doc.roundedRect(margin, 6, 18, 18, 2, 2, 'F')
+    doc.addImage(officeLogo, format, margin + 1, 7, 16, 16)
+    officeTextX = margin + 22
   }
 
   doc.setTextColor(255, 255, 255)
@@ -192,13 +328,14 @@ export function generateInvoicePdf(
 
   doc.setFont('helvetica', 'normal')
   doc.setFontSize(8)
-  const officeAddressLine = `${officeSettings.address}, ${officeSettings.city}, ${officeSettings.state} - ${officeSettings.pincode}`
-  doc.text(doc.splitTextToSize(officeAddressLine, 105), officeTextX, 17.5)
-  doc.text(
-    `GSTIN: ${officeSettings.gstin}  |  Ph: ${officeSettings.phone}  |  ${officeSettings.email}`,
-    officeTextX,
-    26.5,
-  )
+  const officeAddressLine = formatOfficeAddressLine(officeSettings)
+  const officeContactLine = formatOfficeContactLine(officeSettings)
+  if (officeAddressLine) {
+    doc.text(doc.splitTextToSize(officeAddressLine, 105), officeTextX, 17.5)
+  }
+  if (officeContactLine) {
+    doc.text(officeContactLine, officeTextX, 26.5)
+  }
 
   // Right side of Header: TAX INVOICE + Invoice Metadata
   doc.setFont('helvetica', 'bold')

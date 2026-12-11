@@ -19,7 +19,10 @@ interface AdjustStockModalProps {
   part: SparePartRecord | null
   open: boolean
   onOpenChange: (open: boolean) => void
-  onAdjustPart: (partId: string, values: StockAdjustmentValues) => void
+  onAdjustPart: (
+    partId: string,
+    values: StockAdjustmentValues,
+  ) => void | Promise<void>
 }
 
 export function AdjustStockModal({
@@ -51,7 +54,10 @@ function AdjustStockBody({
 }: {
   part: SparePartRecord
   onClose: () => void
-  onAdjustPart: (partId: string, values: StockAdjustmentValues) => void
+  onAdjustPart: (
+    partId: string,
+    values: StockAdjustmentValues,
+  ) => void | Promise<void>
 }) {
   const [values, setValues] = useState<StockAdjustmentValues>({
     mode: 'add',
@@ -71,7 +77,7 @@ function AdjustStockBody({
       ? part.availableCount + qty
       : part.availableCount - qty
 
-  const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     setError('')
 
@@ -94,11 +100,16 @@ function AdjustStockBody({
     }
 
     setIsSaving(true)
-    window.setTimeout(() => {
-      setIsSaving(false)
-      onAdjustPart(part.id, values)
+    try {
+      await onAdjustPart(part.id, values)
       onClose()
-    }, 300)
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Failed to adjust spare part.',
+      )
+    } finally {
+      setIsSaving(false)
+    }
   }
 
   return (
@@ -118,7 +129,7 @@ function AdjustStockBody({
         </div>
       </DialogHeader>
 
-      <form onSubmit={handleSubmit} noValidate className="space-y-4">
+      <form onSubmit={(e) => void handleSubmit(e)} noValidate className="space-y-4">
         {error && (
           <p
             role="alert"

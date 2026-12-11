@@ -1,51 +1,47 @@
-export const ERP_STORAGE_KEYS = {
-  customers: 'autopulse_erp_customers',
-  vehicles: 'autopulse_erp_vehicles',
-  parts: 'autopulse_erp_parts',
-  stockRequests: 'autopulse_erp_stock_requests',
-  stockTransfers: 'autopulse_erp_stock_transfers',
-  invoices: 'autopulse_erp_invoices',
-  roles: 'autopulse_erp_roles',
-  settings: 'autopulse_erp_settings',
-} as const
+const ALLOWED_LOCAL_STORAGE_KEYS = new Set(['autopulse_erp_auth_session'])
 
-export function loadStoredList<T>(key: string, fallback: T[] = []): T[] {
+/**
+ * Clears all keys from window.localStorage except the minimal auth session
+ * (`autopulse_erp_auth_session`), ensuring legacy ERP keys and leftover
+ * third-party keys on the same origin (such as rzp_checkout_anon_id / rzp_device_id)
+ * are removed automatically.
+ */
+export function purgeLegacyErpLocalStorage(): void {
   try {
-    const raw = window.localStorage.getItem(key)
-    if (!raw) return fallback
-    const parsed = JSON.parse(raw)
-    return Array.isArray(parsed) ? (parsed as T[]) : fallback
-  } catch {
-    return fallback
-  }
-}
-
-export function saveStoredList<T>(key: string, items: T[]): void {
-  try {
-    window.localStorage.setItem(key, JSON.stringify(items))
-  } catch {
-    // Ignore storage quota errors
-  }
-}
-
-export function loadStoredObject<T>(key: string, fallback: T): T {
-  try {
-    const raw = window.localStorage.getItem(key)
-    if (!raw) return fallback
-    const parsed = JSON.parse(raw)
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-      return fallback
+    const keysToRemove: string[] = []
+    for (let i = 0; i < window.localStorage.length; i += 1) {
+      const key = window.localStorage.key(i)
+      if (key && !ALLOWED_LOCAL_STORAGE_KEYS.has(key)) {
+        keysToRemove.push(key)
+      }
     }
-    return { ...fallback, ...(parsed as Partial<T>) }
-  } catch {
-    return fallback
-  }
-}
+    for (const key of keysToRemove) {
+      window.localStorage.removeItem(key)
+    }
 
-export function saveStoredObject<T>(key: string, value: T): void {
-  try {
-    window.localStorage.setItem(key, JSON.stringify(value))
+    // Ensure any pre-existing auth session only retains token, name, email, and role
+    const rawAuth = window.localStorage.getItem('autopulse_erp_auth_session')
+    if (rawAuth) {
+      const parsed = JSON.parse(rawAuth) as {
+        token?: string
+        user?: { name?: string; email?: string; role?: string }
+      }
+      if (parsed?.token && parsed?.user) {
+        const sanitized = {
+          token: parsed.token,
+          user: {
+            name: parsed.user.name || '',
+            email: parsed.user.email || '',
+            role: parsed.user.role || '',
+          },
+        }
+        window.localStorage.setItem(
+          'autopulse_erp_auth_session',
+          JSON.stringify(sanitized),
+        )
+      }
+    }
   } catch {
-    // Ignore storage quota errors
+    // Ignore storage access errors
   }
 }

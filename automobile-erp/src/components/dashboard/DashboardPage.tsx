@@ -3,6 +3,7 @@ import { format } from 'date-fns'
 import { CheckCircle2, Plus } from 'lucide-react'
 import type { DateRange } from 'react-day-picker'
 import type { AuthenticatedUser } from '@/components/LoginPage'
+import { AppointmentsPage } from '@/components/appointments/AppointmentsPage'
 import { AttendancePage } from '@/components/attendance/AttendancePage'
 import { CrmCustomersPage } from '@/components/crm/CrmCustomersPage'
 import { CustomersDirectoryPage } from '@/components/customers/CustomersDirectoryPage'
@@ -30,16 +31,9 @@ import { Button } from '@/components/ui/button'
 import { DateRangePicker } from '@/components/ui/date-range-picker'
 import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
-import { INITIAL_CUSTOMERS } from '@/data/crm-customers-data'
 import { DEFAULT_SIDEBAR_NAV_GROUPS } from '@/data/dashboard-data'
-import { INITIAL_INVOICES } from '@/data/invoices-data'
 import { INITIAL_OFFICE_SETTINGS } from '@/data/settings-data'
-import {
-  INITIAL_SPARE_PARTS,
-  INITIAL_STOCK_TRANSFERS,
-} from '@/data/spare-parts-data'
 import { DEFAULT_ROLES, getDefaultModulesForRole } from '@/data/users-data'
-import { INITIAL_VEHICLES } from '@/data/vehicles-data'
 import {
   computeDashboardKpis,
   computeMonthlyRevenueSeries,
@@ -49,14 +43,46 @@ import {
   deriveRecentJobCards,
   deriveTodaysAppointments,
 } from '@/lib/dashboard-analytics'
-import { formatDateTime, formatShortDate } from '@/lib/date-utils'
+import { purgeLegacyErpLocalStorage } from '@/lib/erp-storage'
 import {
-  ERP_STORAGE_KEYS,
-  loadStoredList,
-  loadStoredObject,
-  saveStoredList,
-  saveStoredObject,
-} from '@/lib/erp-storage'
+  getModuleIdFromPathname,
+  getModulePath,
+  syncBrowserPath,
+} from '@/lib/navigation'
+import {
+  createCustomerApi,
+  fetchCustomersApi,
+  updateCustomerApi,
+  updateCustomerLeadStatusApi,
+} from '@/lib/customers-api'
+import {
+  adjustPartApi,
+  createPartApi,
+  createTransferApi,
+  fetchPartsApi,
+  fetchTransfersApi,
+  respondTransferApi,
+  updateTransferStatusApi,
+} from '@/lib/inventory-api'
+import { fetchInvoicesApi, saveInvoiceApi } from '@/lib/invoices-api'
+import {
+  createRoleApi,
+  deleteRoleApi,
+  fetchRolesApi,
+  updateRoleApi,
+} from '@/lib/roles-api'
+import { fetchSettingsApi, updateSettingsApi } from '@/lib/settings-api'
+import {
+  createVehicleApi,
+  fetchVehiclesApi,
+  updateVehicleApi,
+} from '@/lib/vehicles-api'
+import {
+  createAppointmentApi,
+  deleteAppointmentApi,
+  fetchAppointmentsApi,
+  updateAppointmentStatusApi,
+} from '@/lib/appointments-api'
 import {
   approveLeaveRequestApi,
   createLeaveRequestApi,
@@ -85,7 +111,6 @@ import {
   confirmIncomingStockApi,
   createStockRequestApi,
   fetchStockRequestsApi,
-  markTransferredStockRequestApi,
   rejectStockRequestApi,
 } from '@/lib/stock-requests-api'
 import {
@@ -111,13 +136,22 @@ import {
   updateWorkshopTechnicianApi,
 } from '@/lib/workshop-api'
 import type {
+  AppointmentRecord,
+  AppointmentStatus,
+  CreateAppointmentValues,
+} from '@/types/appointments'
+import type {
   AttendanceRecordItem,
   CreateLeaveValues,
   LeaveRequestItem,
   MarkAttendanceValues,
   UserAttendanceSummary,
 } from '@/types/attendance'
-import type { CustomerRecord } from '@/types/crm'
+import type {
+  CustomerFormValues,
+  CustomerRecord,
+  LeadStatus,
+} from '@/types/crm'
 import type { NavGroup, TimeRangeKey } from '@/types/dashboard'
 import type { InvoiceRecord } from '@/types/invoices'
 import type {
@@ -175,15 +209,24 @@ export function DashboardPage({
   isSigningOut = false,
   navGroups = DEFAULT_SIDEBAR_NAV_GROUPS,
 }: DashboardPageProps) {
-  const [activeNavId, setActiveNavId] = useState(() => {
-    if (user.role.trim().toLowerCase() === 'super admin') return 'dashboard'
+  const [requestedNavId, setRequestedNavId] = useState(() => {
+    const urlModule = getModuleIdFromPathname(window.location.pathname)
+    const isAdmin = user.role.trim().toLowerCase() === 'super admin'
+    if (isAdmin) {
+      if (urlModule && urlModule !== 'incoming-stock') {
+        return urlModule
+      }
+      return 'dashboard'
+    }
     const roleModules =
       user.allowedModules && user.allowedModules.length > 0
         ? user.allowedModules
-        : getDefaultModulesForRole(
-            user.role,
-            loadStoredList(ERP_STORAGE_KEYS.roles, DEFAULT_ROLES),
-          )
+        : getDefaultModulesForRole(user.role, DEFAULT_ROLES)
+    if (urlModule) {
+      if (roleModules.length === 0 || roleModules.includes(urlModule)) {
+        return urlModule
+      }
+    }
     if (roleModules.length > 0 && !roleModules.includes('dashboard')) {
       return roleModules[0]
     }
@@ -201,16 +244,10 @@ export function DashboardPage({
   const [actionNotice, setActionNotice] = useState<string | null>(null)
   const [signOutConfirmOpen, setSignOutConfirmOpen] = useState(false)
 
-  // Dynamic persistent ERP state
-  const [customers, setCustomers] = useState<CustomerRecord[]>(() =>
-    loadStoredList(ERP_STORAGE_KEYS.customers, INITIAL_CUSTOMERS),
-  )
-  const [vehicles, setVehicles] = useState<VehicleRecord[]>(() =>
-    loadStoredList(ERP_STORAGE_KEYS.vehicles, INITIAL_VEHICLES),
-  )
-  const [parts, setParts] = useState<SparePartRecord[]>(() =>
-    loadStoredList(ERP_STORAGE_KEYS.parts, INITIAL_SPARE_PARTS),
-  )
+  // Dynamic persistent ERP state (MongoDB via backend APIs)
+  const [customers, setCustomers] = useState<CustomerRecord[]>([])
+  const [vehicles, setVehicles] = useState<VehicleRecord[]>([])
+  const [parts, setParts] = useState<SparePartRecord[]>([])
   const [stockRequests, setStockRequests] = useState<StockRequestRecord[]>([])
   const [stockRequestsLoading, setStockRequestsLoading] = useState(true)
   const [stockRequestsError, setStockRequestsError] = useState<string | null>(
@@ -222,21 +259,16 @@ export function DashboardPage({
     null,
   )
   const [socketConnected, setSocketConnected] = useState(false)
-  const [liveAlert, setLiveAlert] = useState<ErpNotificationItem | null>(null)
-  const [stockTransfers, setStockTransfers] = useState<StockTransferRecord[]>(() =>
-    loadStoredList(ERP_STORAGE_KEYS.stockTransfers, INITIAL_STOCK_TRANSFERS),
+  const [stockTransfers, setStockTransfers] = useState<StockTransferRecord[]>(
+    [],
   )
-  const [invoices, setInvoices] = useState<InvoiceRecord[]>(() =>
-    loadStoredList(ERP_STORAGE_KEYS.invoices, INITIAL_INVOICES),
-  )
-  const [roles, setRoles] = useState<RoleRecord[]>(() =>
-    loadStoredList(ERP_STORAGE_KEYS.roles, DEFAULT_ROLES),
-  )
+  const [invoices, setInvoices] = useState<InvoiceRecord[]>([])
+  const [roles, setRoles] = useState<RoleRecord[]>(DEFAULT_ROLES)
   const [erpUsers, setErpUsers] = useState<ErpUserRecord[]>([])
   const [erpUsersLoading, setErpUsersLoading] = useState(true)
   const [erpUsersError, setErpUsersError] = useState<string | null>(null)
-  const [officeSettings, setOfficeSettings] = useState<OfficeSettings>(() =>
-    loadStoredObject(ERP_STORAGE_KEYS.settings, INITIAL_OFFICE_SETTINGS),
+  const [officeSettings, setOfficeSettings] = useState<OfficeSettings>(
+    INITIAL_OFFICE_SETTINGS,
   )
   const [jobCards, setJobCards] = useState<JobCardItem[]>([])
   const [jobCardsLoading, setJobCardsLoading] = useState(true)
@@ -264,6 +296,11 @@ export function DashboardPage({
   >([])
   const [attendanceLoading, setAttendanceLoading] = useState(true)
   const [attendanceError, setAttendanceError] = useState<string | null>(null)
+  const [appointments, setAppointments] = useState<AppointmentRecord[]>([])
+  const [appointmentsLoading, setAppointmentsLoading] = useState(true)
+  const [appointmentsError, setAppointmentsError] = useState<string | null>(
+    null,
+  )
   const [preselectedTransferReq, setPreselectedTransferReq] =
     useState<StockRequestRecord | null>(null)
 
@@ -351,6 +388,136 @@ export function DashboardPage({
       setErpUsersLoading(false)
     }
   }, [user.token])
+
+  const refreshAppointments = useCallback(async () => {
+    setAppointmentsLoading(true)
+    setAppointmentsError(null)
+    try {
+      const list = await fetchAppointmentsApi(user.token)
+      setAppointments(list)
+    } catch (error) {
+      setAppointmentsError(
+        error instanceof Error
+          ? error.message
+          : 'Failed to load appointments.',
+      )
+    } finally {
+      setAppointmentsLoading(false)
+    }
+  }, [user.token])
+
+  const filterAppointments = useCallback(
+    (query: string) => fetchAppointmentsApi(user.token, query),
+    [user.token],
+  )
+
+  const filterCustomers = useCallback(
+    (query: string) => fetchCustomersApi(user.token, query),
+    [user.token],
+  )
+
+  const filterCustomerDirectory = useCallback(
+    async (query: string) => {
+      const params = new URLSearchParams(query)
+      const search = params.get('search') ?? ''
+      const source = params.get('source') ?? ''
+      const searchOnly = search
+        ? new URLSearchParams({ search }).toString()
+        : ''
+      const leadParams = new URLSearchParams(searchOnly)
+      leadParams.set('leadStatus', 'Converted')
+      const leadQuery = leadParams.toString()
+
+      const [crmLeads, filteredVehicles, filteredSales] = await Promise.all([
+        !source || source === 'Converted Lead'
+          ? fetchCustomersApi(user.token, leadQuery)
+          : Promise.resolve([]),
+        !source || source === 'Vehicle Management'
+          ? fetchVehiclesApi(user.token, searchOnly)
+          : Promise.resolve([]),
+        !source || source === 'Vehicle Sales'
+          ? fetchVehicleSalesApi(user.token, searchOnly)
+          : Promise.resolve([]),
+      ])
+      return {
+        crmLeads,
+        crmLookup: customers,
+        vehicles: filteredVehicles,
+        vehicleSales: filteredSales,
+      }
+    },
+    [customers, user.token],
+  )
+
+  const filterVehicles = useCallback(
+    (query: string) => fetchVehiclesApi(user.token, query),
+    [user.token],
+  )
+
+  const filterParts = useCallback(
+    (query: string) => fetchPartsApi(user.token, query),
+    [user.token],
+  )
+
+  const filterTransfers = useCallback(
+    (query: string) => fetchTransfersApi(user.token, query),
+    [user.token],
+  )
+
+  const filterInvoices = useCallback(
+    (query: string) => fetchInvoicesApi(user.token, query),
+    [user.token],
+  )
+
+  const filterRoles = useCallback(
+    (query: string) => fetchRolesApi(user.token, query),
+    [user.token],
+  )
+
+  const filterUsers = useCallback(
+    (query: string) => fetchUsersApi(user.token, query),
+    [user.token],
+  )
+
+  const filterStockRequests = useCallback(
+    (query: string) => fetchStockRequestsApi(user.token, query),
+    [user.token],
+  )
+
+  const filterNotifications = useCallback(
+    async (query: string) =>
+      (await fetchNotificationsApi(user.token, query)).notifications,
+    [user.token],
+  )
+
+  const filterJobCards = useCallback(
+    async (query: string) => {
+      const params = new URLSearchParams(query)
+      const data = await fetchJobCardsApi(
+        {
+          search: params.get('search') ?? undefined,
+          status: params.get('status') ?? undefined,
+          priority: params.get('priority') ?? undefined,
+          branchName: params.get('branchName') ?? undefined,
+          limit: 100,
+        },
+        user.token,
+      )
+      return data.jobCards
+    },
+    [user.token],
+  )
+
+  const filterVehicleSales = useCallback(
+    (query: string) => fetchVehicleSalesApi(user.token, query),
+    [user.token],
+  )
+
+  const filterAttendance = useCallback(
+    (query: string) =>
+      fetchAttendanceOverviewApi(undefined, user.token, query),
+    [user.token],
+  )
 
   const refreshAttendance = useCallback(
     async (monthOverride?: string) => {
@@ -468,11 +635,7 @@ export function DashboardPage({
         if (!cancelled) setNotificationsLoading(false)
       })
 
-    try {
-      window.localStorage.removeItem('autopulse_erp_users')
-    } catch {
-      // Ignore storage errors
-    }
+    purgeLegacyErpLocalStorage()
 
     fetchUsersApi(user.token)
       .then((users) => {
@@ -490,6 +653,87 @@ export function DashboardPage({
       })
       .finally(() => {
         if (!cancelled) setErpUsersLoading(false)
+      })
+
+    fetchSettingsApi(user.token)
+      .then((savedSettings) => {
+        if (cancelled) return
+        setOfficeSettings(savedSettings)
+      })
+      .catch(() => {
+        // Keep fallback if settings unavailable
+      })
+
+    fetchRolesApi(user.token)
+      .then((dbRoles) => {
+        if (cancelled) return
+        setRoles(dbRoles)
+      })
+      .catch(() => {
+        // Keep fallback roles if unavailable
+      })
+
+    fetchCustomersApi(user.token)
+      .then((dbCustomers) => {
+        if (cancelled) return
+        setCustomers(dbCustomers)
+      })
+      .catch(() => {
+        // Keep empty list if unavailable
+      })
+
+    fetchVehiclesApi(user.token)
+      .then((dbVehicles) => {
+        if (cancelled) return
+        setVehicles(dbVehicles)
+      })
+      .catch(() => {
+        // Keep empty list if unavailable
+      })
+
+    fetchPartsApi(user.token)
+      .then((dbParts) => {
+        if (cancelled) return
+        setParts(dbParts)
+      })
+      .catch(() => {
+        // Keep empty list if unavailable
+      })
+
+    fetchTransfersApi(user.token)
+      .then((dbTransfers) => {
+        if (cancelled) return
+        setStockTransfers(dbTransfers)
+      })
+      .catch(() => {
+        // Keep empty list if unavailable
+      })
+
+    fetchInvoicesApi(user.token)
+      .then((dbInvoices) => {
+        if (cancelled) return
+        setInvoices(dbInvoices)
+      })
+      .catch(() => {
+        // Keep empty list if unavailable
+      })
+
+    fetchAppointmentsApi(user.token)
+      .then((dbAppointments) => {
+        if (cancelled) return
+        setAppointments(dbAppointments)
+        setAppointmentsError(null)
+      })
+      .catch((error: unknown) => {
+        if (cancelled) return
+        setAppointmentsError(
+          error instanceof Error
+            ? error.message
+            : 'Failed to load appointments.',
+        )
+      })
+      .finally(() => {
+        if (!cancelled) setAppointmentsLoading(false)
       })
 
     return () => {
@@ -539,7 +783,6 @@ export function DashboardPage({
         if (prev.some((item) => item.id === incoming.id)) return prev
         return [incoming, ...prev]
       })
-      setLiveAlert(incoming)
     })
     socket.on(
       'stock-request:updated',
@@ -555,6 +798,27 @@ export function DashboardPage({
         })
       },
     )
+    socket.on(
+      'stock-transfer:updated',
+      (payload: { transfer?: StockTransferRecord; part?: SparePartRecord }) => {
+        if (payload?.transfer) {
+          const updatedTrf = payload.transfer
+          setStockTransfers((prev) => {
+            const exists = prev.some((t) => t.id === updatedTrf.id)
+            if (exists) {
+              return prev.map((t) => (t.id === updatedTrf.id ? updatedTrf : t))
+            }
+            return [updatedTrf, ...prev]
+          })
+        }
+        if (payload?.part) {
+          const updatedPart = payload.part
+          setParts((prev) =>
+            prev.map((p) => (p.id === updatedPart.id ? updatedPart : p)),
+          )
+        }
+      },
+    )
     socket.on('attendance:updated', () => {
       void fetchAttendanceOverviewApi(attendanceMonth, user.token)
         .then((data) => {
@@ -566,34 +830,40 @@ export function DashboardPage({
           // Ignore background refresh error
         })
     })
+    socket.on(
+      'appointment:updated',
+      (payload: {
+        type?: string
+        id?: string
+        appointment?: AppointmentRecord
+        updatedCustomer?: CustomerRecord
+      }) => {
+        if (payload?.type === 'deleted' && payload.id) {
+          setAppointments((prev) => prev.filter((a) => a.id !== payload.id))
+          return
+        }
+        if (payload?.appointment) {
+          const updatedApt = payload.appointment
+          setAppointments((prev) => {
+            const exists = prev.some((a) => a.id === updatedApt.id)
+            if (exists) {
+              return prev.map((a) => (a.id === updatedApt.id ? updatedApt : a))
+            }
+            return [updatedApt, ...prev]
+          })
+        }
+        if (payload?.updatedCustomer) {
+          const cust = payload.updatedCustomer
+          setCustomers((prev) => prev.map((c) => (c.id === cust.id ? cust : c)))
+        }
+      },
+    )
 
     return () => {
       socket.disconnect()
       setSocketConnected(false)
     }
   }, [user.token, attendanceMonth])
-
-  useEffect(() => {
-    saveStoredList(ERP_STORAGE_KEYS.customers, customers)
-  }, [customers])
-  useEffect(() => {
-    saveStoredList(ERP_STORAGE_KEYS.vehicles, vehicles)
-  }, [vehicles])
-  useEffect(() => {
-    saveStoredList(ERP_STORAGE_KEYS.parts, parts)
-  }, [parts])
-  useEffect(() => {
-    saveStoredList(ERP_STORAGE_KEYS.stockTransfers, stockTransfers)
-  }, [stockTransfers])
-  useEffect(() => {
-    saveStoredList(ERP_STORAGE_KEYS.invoices, invoices)
-  }, [invoices])
-  useEffect(() => {
-    saveStoredList(ERP_STORAGE_KEYS.roles, roles)
-  }, [roles])
-  useEffect(() => {
-    saveStoredObject(ERP_STORAGE_KEYS.settings, officeSettings)
-  }, [officeSettings])
 
   const isSuperAdminRole = user.role.trim().toLowerCase() === 'super admin'
 
@@ -653,16 +923,62 @@ export function DashboardPage({
     effectiveAllowedModules,
   ])
 
+  const resolveAllowedModuleId = useCallback(
+    (candidateId: string): string => {
+      if (candidateId === 'incoming-stock' && !canAccessIncomingStock) {
+        return 'inventory'
+      }
+      if (
+        !isSuperAdminRole &&
+        effectiveAllowedModules &&
+        effectiveAllowedModules.length > 0 &&
+        !effectiveAllowedModules.includes(candidateId)
+      ) {
+        return effectiveAllowedModules[0]
+      }
+      return candidateId
+    },
+    [canAccessIncomingStock, isSuperAdminRole, effectiveAllowedModules],
+  )
+
+  const activeNavId = useMemo(
+    () => resolveAllowedModuleId(requestedNavId),
+    [requestedNavId, resolveAllowedModuleId],
+  )
+
   const navigateToModule = useCallback(
     (navId: string) => {
-      if (navId === 'incoming-stock' && !canAccessIncomingStock) {
-        setActiveNavId('inventory')
+      const targetId = resolveAllowedModuleId(navId)
+      setRequestedNavId(targetId)
+      syncBrowserPath(getModulePath(targetId), 'push')
+    },
+    [resolveAllowedModuleId],
+  )
+
+  // Keep browser URL path in sync with active module and handle browser Back/Forward
+  useEffect(() => {
+    syncBrowserPath(getModulePath(activeNavId), 'replace')
+  }, [activeNavId])
+
+  useEffect(() => {
+    const handlePopState = () => {
+      const fromUrl = getModuleIdFromPathname(window.location.pathname)
+      if (!fromUrl) {
+        const fallback = resolveAllowedModuleId('dashboard')
+        setRequestedNavId(fallback)
+        syncBrowserPath(getModulePath(fallback), 'replace')
         return
       }
-      setActiveNavId(navId)
-    },
-    [canAccessIncomingStock],
-  )
+      const allowed = resolveAllowedModuleId(fromUrl)
+      setRequestedNavId(allowed)
+      if (allowed !== fromUrl) {
+        syncBrowserPath(getModulePath(allowed), 'replace')
+      }
+    }
+
+    window.addEventListener('popstate', handlePopState)
+    return () => window.removeEventListener('popstate', handlePopState)
+  }, [resolveAllowedModuleId])
 
   // Dynamic derived lists & analytics
   const availableBranches = useMemo(() => {
@@ -688,12 +1004,23 @@ export function DashboardPage({
     stockTransfers,
   ])
 
-  const inventoryManagers = useMemo(() => {
-    const managers = erpUsers
-      .filter((u) => u.role === 'Inventory Manager' && u.status === 'Active')
-      .map((u) => u.name)
-    return Array.from(new Set(managers))
+  const inventoryManagerUsers = useMemo(() => {
+    return erpUsers
+      .filter(
+        (u) =>
+          u.status === 'Active' &&
+          u.role.trim().toLowerCase().includes('inventory'),
+      )
+      .map((u) => ({
+        name: u.name,
+        email: u.email,
+        branch: u.branch,
+      }))
   }, [erpUsers])
+
+  const inventoryManagers = useMemo(() => {
+    return Array.from(new Set(inventoryManagerUsers.map((m) => m.name)))
+  }, [inventoryManagerUsers])
 
   const activeBranchLabel =
     officeSettings.officeName || user.branch || 'All Service Centers'
@@ -721,8 +1048,8 @@ export function DashboardPage({
   )
   const recentJobCards = useMemo(() => deriveRecentJobCards(jobCards), [jobCards])
   const todaysAppointments = useMemo(
-    () => deriveTodaysAppointments(vehicles, stockRequests),
-    [vehicles, stockRequests],
+    () => deriveTodaysAppointments(vehicles, stockRequests, appointments),
+    [vehicles, stockRequests, appointments],
   )
   const recentInvoices = useMemo(() => deriveRecentInvoices(invoices), [invoices])
   const lowStockAlerts = useMemo(() => deriveLowStockAlerts(parts), [parts])
@@ -849,54 +1176,20 @@ export function DashboardPage({
     setVehicleSales((prev) => prev.filter((item) => item.id !== id))
   }
 
-  const handleAddSparePart = (values: SparePartFormValues): SparePartRecord => {
-    const nextNum =
-      parts.reduce((max, p) => {
-        const n = Number(p.id.replace(/\D/g, ''))
-        return Number.isNaN(n) ? max : Math.max(max, n)
-      }, 500) + 1
-    const newPart: SparePartRecord = {
-      id: `PRT-${nextNum}`,
-      name: values.name,
-      sku: values.sku,
-      barcode: values.barcode,
-      category: values.category,
-      brand: values.brand,
-      binLocation: values.binLocation,
-      availableCount: Number(values.availableCount),
-      minCount: Number(values.minCount),
-      maxCount: Number(values.maxCount),
-      purchasingPrice: Number(values.purchasingPrice),
-      sellingPrice: Number(values.sellingPrice),
-      lastUpdated: formatShortDate(),
-    }
-    setParts((prev) => [newPart, ...prev])
-    return newPart
+  const handleAddSparePart = async (
+    values: SparePartFormValues,
+  ): Promise<SparePartRecord> => {
+    const created = await createPartApi(values, user.token)
+    setParts((prev) => [created, ...prev])
+    return created
   }
 
-  const handleAdjustSparePart = (
+  const handleAdjustSparePart = async (
     partId: string,
     values: StockAdjustmentValues,
-  ) => {
-    const qty = Number(values.quantity) || 0
-    setParts((prev) =>
-      prev.map((part) => {
-        if (part.id !== partId) return part
-        const nextCount =
-          values.mode === 'add'
-            ? part.availableCount + qty
-            : Math.max(0, part.availableCount - qty)
-        return {
-          ...part,
-          availableCount: nextCount,
-          minCount: Number(values.minCount),
-          maxCount: Number(values.maxCount),
-          purchasingPrice: Number(values.purchasingPrice),
-          sellingPrice: Number(values.sellingPrice),
-          lastUpdated: formatShortDate(),
-        }
-      }),
-    )
+  ): Promise<void> => {
+    const updated = await adjustPartApi(partId, values, user.token)
+    setParts((prev) => prev.map((part) => (part.id === partId ? updated : part)))
   }
 
   const handleCreateStockRequest = async (values: CreateStockRequestValues) => {
@@ -1017,22 +1310,13 @@ export function DashboardPage({
     await refreshAttendance()
   }
 
-  const handleConfirmTransfer = (values: StockTransferValues) => {
-    const qty = Number(values.quantity) || 0
-    const part = parts.find((p) => p.id === values.partId)
-
-    setParts((prev) =>
-      prev.map((p) =>
-        p.id === values.partId
-          ? {
-              ...p,
-              availableCount: Math.max(0, p.availableCount - qty),
-              lastUpdated: formatShortDate(),
-            }
-          : p,
-      ),
-    )
-
+  const handleConfirmTransfer = async (
+    values: StockTransferValues,
+  ): Promise<void> => {
+    const { transfer, part } = await createTransferApi(values, user.token)
+    if (part) {
+      setParts((prev) => prev.map((p) => (p.id === part.id ? part : p)))
+    }
     if (values.requestId) {
       setStockRequests((prev) =>
         prev.map((r) =>
@@ -1045,84 +1329,153 @@ export function DashboardPage({
             : r,
         ),
       )
-      void markTransferredStockRequestApi(
-        values.requestId,
-        user.name,
-        user.token,
-      ).then((updated) => {
-        setStockRequests((prev) =>
-          prev.map((r) => (r.id === updated.id ? updated : r)),
-        )
-      })
     }
-
-    const nextNum =
-      stockTransfers.reduce((max, item) => {
-        const n = Number(item.id.replace(/\D/g, ''))
-        return Number.isNaN(n) ? max : Math.max(max, n)
-      }, 200) + 1
-
-    const newTransfer: StockTransferRecord = {
-      id: `TRF-${nextNum}`,
-      transferredAt: formatDateTime(),
-      partId: values.partId,
-      partName: part?.name ?? 'Spare Part',
-      barcode: part?.barcode ?? '',
-      quantity: qty,
-      targetManager: values.targetManager,
-      targetBranch: values.targetBranch,
-      requestId: values.requestId || undefined,
-      note: values.note || 'Stock transfer dispatch',
-      status: 'Dispatched',
-    }
-    setStockTransfers((prev) => [newTransfer, ...prev])
+    setStockTransfers((prev) => [transfer, ...prev])
     setPreselectedTransferReq(null)
   }
 
-  const handleUpdateTransferStatus = (
+  const handleUpdateTransferStatus = async (
     transferId: string,
     status: TransferStatus,
-  ) => {
+  ): Promise<void> => {
+    const updated = await updateTransferStatusApi(transferId, status, user.token)
     setStockTransfers((prev) =>
-      prev.map((trf) => (trf.id === transferId ? { ...trf, status } : trf)),
+      prev.map((trf) => (trf.id === transferId ? updated : trf)),
     )
   }
 
-  const handleSaveRole = (values: RoleFormValues, existingId?: string) => {
+  const handleRespondTransfer = async (
+    transferId: string,
+    decision: 'Accepted' | 'Rejected',
+    note?: string,
+  ): Promise<void> => {
+    const { transfer, part } = await respondTransferApi(
+      transferId,
+      decision,
+      user.name,
+      note,
+      user.token,
+    )
+    setStockTransfers((prev) =>
+      prev.map((trf) => (trf.id === transfer.id ? transfer : trf)),
+    )
+    if (part) {
+      setParts((prev) => prev.map((p) => (p.id === part.id ? part : p)))
+    }
+  }
+
+  const handleSaveRole = async (
+    values: RoleFormValues,
+    existingId?: string,
+  ): Promise<void> => {
     if (existingId) {
+      const updated = await updateRoleApi(existingId, values, user.token)
       setRoles((prev) =>
-        prev.map((role) =>
-          role.id === existingId && !role.isDefault
-            ? {
-                ...role,
-                name: values.name,
-                description: values.description,
-                modules: values.modules,
-              }
-            : role,
-        ),
+        prev.map((role) => (role.id === existingId ? updated : role)),
       )
       return
     }
-
-    const nextNum =
-      roles.reduce((max, r) => {
-        const n = Number(r.id.replace(/\D/g, ''))
-        return Number.isNaN(n) ? max : Math.max(max, n)
-      }, 0) + 1
-    const newRole: RoleRecord = {
-      id: `ROL-${String(nextNum).padStart(2, '0')}`,
-      name: values.name,
-      description: values.description,
-      isDefault: false,
-      modules: values.modules,
-      createdAt: formatShortDate(),
-    }
-    setRoles((prev) => [...prev, newRole])
+    const created = await createRoleApi(values, user.token)
+    setRoles((prev) => [...prev, created])
   }
 
-  const handleDeleteRole = (roleId: string) => {
+  const handleDeleteRole = async (roleId: string): Promise<void> => {
+    await deleteRoleApi(roleId, user.token)
     setRoles((prev) => prev.filter((r) => r.id !== roleId || r.isDefault))
+  }
+
+  const handleCreateCustomer = async (
+    values: CustomerFormValues,
+  ): Promise<CustomerRecord> => {
+    const created = await createCustomerApi(values, user.token)
+    setCustomers((prev) => [created, ...prev])
+    return created
+  }
+
+  const handleUpdateCustomer = async (
+    id: string,
+    values: CustomerFormValues,
+  ): Promise<CustomerRecord> => {
+    const updated = await updateCustomerApi(id, values, user.token)
+    setCustomers((prev) => prev.map((c) => (c.id === id ? updated : c)))
+    return updated
+  }
+
+  const handleUpdateLeadStatus = async (
+    id: string,
+    leadStatus: LeadStatus,
+  ): Promise<void> => {
+    const updated = await updateCustomerLeadStatusApi(id, leadStatus, user.token)
+    setCustomers((prev) => prev.map((c) => (c.id === id ? updated : c)))
+  }
+
+  const handleCreateVehicle = async (
+    payload: Omit<VehicleRecord, 'id'>,
+  ): Promise<VehicleRecord> => {
+    const created = await createVehicleApi(payload, user.token)
+    setVehicles((prev) => [created, ...prev])
+    return created
+  }
+
+  const handleUpdateVehicle = async (
+    id: string,
+    updates: Partial<VehicleRecord>,
+  ): Promise<VehicleRecord> => {
+    const updated = await updateVehicleApi(id, updates, user.token)
+    setVehicles((prev) => prev.map((v) => (v.id === id ? updated : v)))
+    return updated
+  }
+
+  const handleSaveInvoice = async (
+    record: InvoiceRecord,
+  ): Promise<InvoiceRecord> => {
+    const saved = await saveInvoiceApi(record, user.token)
+    setInvoices((prev) => {
+      const exists = prev.some((inv) => inv.id === saved.id)
+      if (exists) {
+        return prev.map((inv) => (inv.id === saved.id ? saved : inv))
+      }
+      return [saved, ...prev]
+    })
+    return saved
+  }
+
+  const handleSaveSettings = async (next: OfficeSettings): Promise<void> => {
+    const saved = await updateSettingsApi(next, user.token)
+    setOfficeSettings(saved)
+  }
+
+  const handleBookAppointment = async (
+    values: CreateAppointmentValues,
+  ): Promise<void> => {
+    const created = await createAppointmentApi(values, user.token)
+    setAppointments((prev) =>
+      prev.some((a) => a.id === created.id) ? prev : [created, ...prev],
+    )
+  }
+
+  const handleUpdateAppointmentStatus = async (
+    id: string,
+    status: AppointmentStatus,
+  ): Promise<void> => {
+    const { appointment, updatedCustomer } = await updateAppointmentStatusApi(
+      id,
+      status,
+      user.token,
+    )
+    setAppointments((prev) =>
+      prev.map((a) => (a.id === appointment.id ? appointment : a)),
+    )
+    if (updatedCustomer) {
+      setCustomers((prev) =>
+        prev.map((c) => (c.id === updatedCustomer.id ? updatedCustomer : c)),
+      )
+    }
+  }
+
+  const handleDeleteAppointment = async (id: string): Promise<void> => {
+    await deleteAppointmentApi(id, user.token)
+    setAppointments((prev) => prev.filter((a) => a.id !== id))
   }
 
   const handleSaveUser = async (
@@ -1174,56 +1527,45 @@ export function DashboardPage({
           userName={user.name}
           profileImageUrl={officeSettings.profileImageUrl}
           notificationCount={notificationCount}
+          notifications={notifications}
           searchQuery={searchQuery}
           onSearchChange={setSearchQuery}
-          onOpenNotifications={() => setActiveNavId('notifications')}
+          onOpenNotifications={() => navigateToModule('notifications')}
+          onSelectNotification={(item) => {
+            if (!item.isRead) {
+              void handleMarkNotificationRead(item.id)
+            }
+            navigateToModule('notifications')
+          }}
         />
 
         <div className="mx-auto flex w-full max-w-[1440px] flex-1 flex-col gap-5 p-4 sm:p-6">
-          {liveAlert && (
-            <div
-              role="status"
-              className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#175441]/30 bg-[#175441]/10 px-4 py-2.5 text-sm text-foreground"
-            >
-              <div className="min-w-0">
-                <strong className="font-semibold text-[#175441]">
-                  {liveAlert.title}:{' '}
-                </strong>
-                <span>{liveAlert.message}</span>
-              </div>
-              <div className="flex items-center gap-2">
-                {liveAlert.targetNavId && (
-                  <Button
-                    type="button"
-                    size="sm"
-                    onClick={() => {
-                      const target = liveAlert.targetNavId
-                      void handleMarkNotificationRead(liveAlert.id)
-                      setLiveAlert(null)
-                      navigateToModule(target)
-                    }}
-                    className="h-7 bg-[#175441] px-2.5 text-xs text-white hover:bg-[#114233]"
-                  >
-                    Open
-                  </Button>
-                )}
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => setLiveAlert(null)}
-                  className="h-7 px-2 text-xs"
-                >
-                  Dismiss
-                </Button>
-              </div>
-            </div>
-          )}
           {activeNavId === 'crm' ? (
             <CrmCustomersPage
               globalSearchQuery={searchQuery}
               customers={customers}
-              onCustomersChange={setCustomers}
+              appointments={appointments}
+              availableBranches={availableBranches}
+              operatorName={user.name}
+              onCreateCustomer={handleCreateCustomer}
+              onUpdateCustomer={handleUpdateCustomer}
+              onUpdateLeadStatus={handleUpdateLeadStatus}
+              onBookAppointment={handleBookAppointment}
+              onFilterCustomers={filterCustomers}
+            />
+          ) : activeNavId === 'appointments' ? (
+            <AppointmentsPage
+              appointments={appointments}
+              isLoading={appointmentsLoading}
+              loadError={appointmentsError}
+              availableBranches={availableBranches}
+              operatorName={user.name}
+              globalSearchQuery={searchQuery}
+              onRefresh={refreshAppointments}
+              onFilterAppointments={filterAppointments}
+              onBookAppointment={handleBookAppointment}
+              onStatusChange={handleUpdateAppointmentStatus}
+              onDeleteAppointment={handleDeleteAppointment}
             />
           ) : activeNavId === 'customers' ? (
             <CustomersDirectoryPage
@@ -1232,7 +1574,8 @@ export function DashboardPage({
               vehicleSales={vehicleSales}
               invoices={invoices}
               globalSearchQuery={searchQuery}
-              onCustomersChange={setCustomers}
+              onFilterDirectory={filterCustomerDirectory}
+              onCreateCustomer={handleCreateCustomer}
             />
           ) : activeNavId === 'users' ? (
             <UsersManagementPage
@@ -1244,6 +1587,7 @@ export function DashboardPage({
               loadError={erpUsersError}
               globalSearchQuery={searchQuery}
               onRefresh={refreshErpUsers}
+              onFilterUsers={filterUsers}
               onSaveUser={handleSaveUser}
               onDeleteUser={handleDeleteUser}
             />
@@ -1251,6 +1595,7 @@ export function DashboardPage({
             <RoleManagementPage
               roles={roles}
               globalSearchQuery={searchQuery}
+              onFilterRoles={filterRoles}
               onSaveRole={handleSaveRole}
               onDeleteRole={handleDeleteRole}
             />
@@ -1258,7 +1603,13 @@ export function DashboardPage({
             <VehicleManagementPage
               globalSearchQuery={searchQuery}
               vehicles={vehicles}
-              onVehiclesChange={setVehicles}
+              onFilterVehicles={filterVehicles}
+              canTrackService={
+                isSuperAdminRole ||
+                user.role.trim().toLowerCase().includes('service manager')
+              }
+              onCreateVehicle={handleCreateVehicle}
+              onUpdateVehicle={handleUpdateVehicle}
             />
           ) : activeNavId === 'job-cards' ? (
             <JobCardsPage
@@ -1277,11 +1628,12 @@ export function DashboardPage({
               authToken={user.token}
               globalSearchQuery={searchQuery}
               onRefresh={refreshJobCards}
+              onFilterJobCards={filterJobCards}
               onCreateJobCard={handleCreateJobCard}
               onUpdateJobCard={handleUpdateJobCard}
               onUpdateStatus={handleUpdateJobCardStatus}
               onDeleteJobCard={handleDeleteJobCard}
-              onOpenWorkshopSetup={() => setActiveNavId('settings')}
+              onOpenWorkshopSetup={() => navigateToModule('settings')}
             />
           ) : activeNavId === 'vehicle-sales' ? (
             <VehicleSalesPage
@@ -1295,6 +1647,7 @@ export function DashboardPage({
               authToken={user.token}
               globalSearchQuery={searchQuery}
               onRefresh={refreshVehicleSales}
+              onFilterSales={filterVehicleSales}
               onCreateSale={handleCreateVehicleSale}
               onUpdateSale={handleUpdateVehicleSale}
               onUpdateStage={handleUpdateVehicleSaleStage}
@@ -1308,22 +1661,29 @@ export function DashboardPage({
               jobCards={jobCards}
               officeSettings={officeSettings}
               invoices={invoices}
-              onInvoicesChange={setInvoices}
+              onSaveInvoice={(record) => handleSaveInvoice(record)}
               availableBranches={availableBranches}
               globalSearchQuery={searchQuery}
+              onFilterInvoices={filterInvoices}
             />
           ) : activeNavId === 'inventory' ? (
             <SparePartsInventoryPage
               parts={parts}
               requests={stockRequests}
+              isSuperAdmin={isSuperAdminRole}
+              operatorName={user.name}
+              availableBranches={availableBranches}
               globalSearchQuery={searchQuery}
+              onFilterParts={filterParts}
+              onFilterStockRequests={filterStockRequests}
               onAddPart={handleAddSparePart}
               onAdjustPart={handleAdjustSparePart}
+              onCreateRequest={handleCreateStockRequest}
               onApproveRequest={handleApproveRequest}
               onRejectRequest={handleRejectRequest}
               onNavigateToTransfer={(req) => {
                 setPreselectedTransferReq(req ?? null)
-                setActiveNavId('stock-transfer')
+                navigateToModule('stock-transfer')
               }}
             />
           ) : activeNavId === 'stock-transfer' ? (
@@ -1332,29 +1692,40 @@ export function DashboardPage({
               requests={stockRequests}
               transfers={stockTransfers}
               inventoryManagers={inventoryManagers}
+              inventoryManagerUsers={inventoryManagerUsers}
               availableBranches={availableBranches}
               preselectedRequest={preselectedTransferReq}
               globalSearchQuery={searchQuery}
+              onFilterTransfers={filterTransfers}
+              onFilterRequests={filterStockRequests}
               onConfirmTransfer={handleConfirmTransfer}
               onUpdateTransferStatus={handleUpdateTransferStatus}
+              onApproveRequest={isSuperAdminRole ? handleApproveRequest : undefined}
+              onRejectRequest={isSuperAdminRole ? handleRejectRequest : undefined}
               onBackToInventory={() => {
                 setPreselectedTransferReq(null)
-                setActiveNavId('inventory')
+                navigateToModule('inventory')
               }}
             />
           ) : activeNavId === 'incoming-stock' && canAccessIncomingStock ? (
             <IncomingStockPage
               requests={stockRequests}
-              parts={parts}
-              availableBranches={availableBranches}
+              transfers={stockTransfers}
               operatorName={user.name}
+              currentUserEmail={user.email}
               isLoading={stockRequestsLoading}
               loadError={stockRequestsError}
               globalSearchQuery={searchQuery}
-              onRefresh={refreshStockRequests}
-              onCreateRequest={handleCreateStockRequest}
+              onFilterIncoming={filterStockRequests}
+              onRefresh={async () => {
+                await Promise.all([
+                  refreshStockRequests(),
+                  fetchTransfersApi(user.token).then(setStockTransfers),
+                ])
+              }}
               onConfirmIncoming={handleConfirmIncomingStock}
               onCancelIncoming={handleCancelIncomingStock}
+              onRespondTransfer={handleRespondTransfer}
             />
           ) : activeNavId === 'attendance' ? (
             <AttendancePage
@@ -1374,6 +1745,7 @@ export function DashboardPage({
               isLoading={attendanceLoading}
               loadError={attendanceError}
               globalSearchQuery={searchQuery}
+              onFilterAttendance={filterAttendance}
               onMonthChange={(nextMonth) => setAttendanceMonth(nextMonth)}
               onRefresh={() => refreshAttendance()}
               onMarkAttendance={handleMarkAttendance}
@@ -1390,6 +1762,7 @@ export function DashboardPage({
               socketConnected={socketConnected}
               globalSearchQuery={searchQuery}
               onRefresh={refreshNotifications}
+              onFilterNotifications={filterNotifications}
               onMarkRead={handleMarkNotificationRead}
               onMarkAllRead={handleMarkAllNotificationsRead}
               onDelete={handleDeleteNotification}
@@ -1399,7 +1772,7 @@ export function DashboardPage({
             <SettingsPage
               settings={officeSettings}
               operatorName={user.name}
-              onSaveSettings={setOfficeSettings}
+              onSaveSettings={handleSaveSettings}
               workshopBays={workshopBays}
               workshopTechnicians={workshopTechnicians}
               availableBranches={availableBranches}
@@ -1456,7 +1829,7 @@ export function DashboardPage({
                   <Button
                     type="button"
                     size="sm"
-                    onClick={() => setActiveNavId('job-cards')}
+                    onClick={() => navigateToModule('job-cards')}
                     className="bg-[#175441] font-medium text-white hover:bg-[#114233]"
                   >
                     <Plus className="size-4" aria-hidden="true" />
@@ -1513,11 +1886,11 @@ export function DashboardPage({
                 <RecentJobCardsCard
                   records={recentJobCards}
                   searchQuery={searchQuery}
-                  onViewAll={() => setActiveNavId('job-cards')}
+                  onViewAll={() => navigateToModule('job-cards')}
                 />
                 <TodaysAppointmentsCard
                   appointments={todaysAppointments}
-                  onOpenSchedule={() => setActiveNavId('vehicles')}
+                  onOpenSchedule={() => navigateToModule('appointments')}
                 />
               </section>
 
@@ -1527,11 +1900,11 @@ export function DashboardPage({
               >
                 <RecentInvoicesCard
                   invoices={recentInvoices}
-                  onOpenBilling={() => setActiveNavId('invoices')}
+                  onOpenBilling={() => navigateToModule('invoices')}
                 />
                 <LowStockAlertsCard
                   items={lowStockAlerts}
-                  onReorderAll={() => setActiveNavId('inventory')}
+                  onReorderAll={() => navigateToModule('inventory')}
                 />
               </section>
             </>

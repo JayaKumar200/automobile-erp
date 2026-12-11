@@ -24,7 +24,10 @@ interface RoleFormModalProps {
   onOpenChange: (open: boolean) => void
   initialRole?: RoleRecord | null
   existingRoleNames: string[]
-  onSubmitRole: (values: RoleFormValues, existingId?: string) => void
+  onSubmitRole: (
+    values: RoleFormValues,
+    existingId?: string,
+  ) => void | Promise<void>
 }
 
 export function RoleFormModal({
@@ -60,7 +63,10 @@ function RoleFormBody({
   initialRole?: RoleRecord | null
   existingRoleNames: string[]
   onClose: () => void
-  onSubmitRole: (values: RoleFormValues, existingId?: string) => void
+  onSubmitRole: (
+    values: RoleFormValues,
+    existingId?: string,
+  ) => void | Promise<void>
 }) {
   const isEditMode = Boolean(initialRole)
   const [values, setValues] = useState<RoleFormValues>(() =>
@@ -95,7 +101,7 @@ function RoleFormBody({
     setErrors((prev) => ({ ...prev, modules: undefined }))
   }
 
-  const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     const nextErrors: { name?: string; modules?: string } = {}
     const trimmedName = values.name.trim()
@@ -121,9 +127,8 @@ function RoleFormBody({
     if (Object.keys(nextErrors).length > 0) return
 
     setIsSaving(true)
-    window.setTimeout(() => {
-      setIsSaving(false)
-      onSubmitRole(
+    try {
+      await onSubmitRole(
         {
           name: trimmedName,
           description:
@@ -134,7 +139,14 @@ function RoleFormBody({
         initialRole?.id,
       )
       onClose()
-    }, 300)
+    } catch (err) {
+      setErrors({
+        name:
+          err instanceof Error ? err.message : 'Failed to save role in database.',
+      })
+    } finally {
+      setIsSaving(false)
+    }
   }
 
   return (
@@ -155,7 +167,7 @@ function RoleFormBody({
         </div>
       </DialogHeader>
 
-      <form onSubmit={handleSubmit} noValidate className="space-y-4">
+      <form onSubmit={(e) => void handleSubmit(e)} noValidate className="space-y-4">
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div className="space-y-1.5">
             <Label htmlFor="role-name">

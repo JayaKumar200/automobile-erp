@@ -1,4 +1,4 @@
-import { Eye, Pencil } from 'lucide-react'
+import { CalendarPlus, Eye, Pencil } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -25,9 +25,11 @@ import {
 
 interface CustomersTableProps {
   customers: CustomerRecord[]
+  completedLeadIds?: Set<string>
   onViewCustomer: (customer: CustomerRecord) => void
   onEditCustomer: (customer: CustomerRecord) => void
-  onLeadStatusChange: (customerId: string, leadStatus: LeadStatus) => void
+  onLeadStatusChange?: (customerId: string, leadStatus: LeadStatus) => void
+  onBookAppointment?: (customer: CustomerRecord) => void
 }
 
 function getStatusVariant(status: CustomerStatus) {
@@ -54,9 +56,11 @@ function getLeadStatusVariant(status: LeadStatus) {
 
 export function CustomersTable({
   customers,
+  completedLeadIds,
   onViewCustomer,
   onEditCustomer,
   onLeadStatusChange,
+  onBookAppointment,
 }: CustomersTableProps) {
   return (
     <Table>
@@ -137,32 +141,53 @@ export function CustomersTable({
                   onClick={(e) => e.stopPropagation()}
                 >
                   <div className="inline-flex items-center gap-1.5">
-                    <Select
-                      value={leadStatus}
-                      onValueChange={(val) =>
-                        onLeadStatusChange(customer.id, val as LeadStatus)
-                      }
-                    >
-                      <SelectTrigger
-                        aria-label={`Change lead status for ${customer.name}`}
-                        className="h-8 w-32 text-xs"
-                      >
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {LEAD_STATUSES.map((st) => (
-                          <SelectItem key={st} value={st}>
-                            {st}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
+                    {onLeadStatusChange &&
+                      (completedLeadIds?.has(customer.id) ||
+                        leadStatus !== 'Follow Up') && (
+                        <Select
+                          value={leadStatus}
+                          onValueChange={(val) =>
+                            onLeadStatusChange(customer.id, val as LeadStatus)
+                          }
+                        >
+                          <SelectTrigger
+                            aria-label={`Change lead status for ${customer.name}`}
+                            className="h-8 w-32 text-xs"
+                          >
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {LEAD_STATUSES.map((st) => (
+                              <SelectItem key={st} value={st}>
+                                {st}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      )}
 
+                    {onBookAppointment && leadStatus === 'Follow Up' && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        aria-label={`Book appointment for ${customer.name}`}
+                        title="Book Appointment"
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          onBookAppointment(customer)
+                        }}
+                        className="size-8 text-[#175441] hover:bg-[#175441]/10 hover:text-[#175441]"
+                      >
+                        <CalendarPlus className="size-4" />
+                      </Button>
+                    )}
                     <Button
                       type="button"
                       variant="ghost"
                       size="icon"
                       aria-label={`View ${customer.name}`}
+                      title="View Lead"
                       onClick={(e) => {
                         e.stopPropagation()
                         onViewCustomer(customer)

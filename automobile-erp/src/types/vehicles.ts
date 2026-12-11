@@ -37,6 +37,12 @@ export interface VehicleFormValues {
   engineSpec: string
   ownerName: string
   ownerPhone: string
+  ownerEmail: string
+  billingAddress: string
+  billingCity: string
+  billingCountry: string
+  billingPincode: string
+  customerGstin: string
   vin: string
   engineNumber: string
   odometerKm: string
@@ -58,6 +64,12 @@ export interface VehicleRecord {
   engineSpec: string
   ownerName: string
   ownerPhone: string
+  ownerEmail: string
+  billingAddress: string
+  billingCity: string
+  billingCountry: string
+  billingPincode: string
+  customerGstin: string
   vin: string
   engineNumber: string
   odometerKm: number

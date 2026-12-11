@@ -1,12 +1,10 @@
 import { getStoredAuthSession } from '@/lib/auth-api'
+import { withListQuery } from '@/lib/list-query'
+import { API_BASE_URL } from '@/lib/utils'
 import type {
   CreateStockRequestValues,
   StockRequestRecord,
 } from '@/types/spare-parts'
-
-const API_BASE_URL = (
-  import.meta.env.VITE_API_BASE_URL || 'http://localhost:3000'
-).replace(/\/+$/, '')
 
 interface ApiResponse<T> {
   success: boolean
@@ -59,9 +57,10 @@ async function requestStockApi<T>(
 
 export async function fetchStockRequestsApi(
   token?: string,
+  query?: string,
 ): Promise<StockRequestRecord[]> {
   const data = await requestStockApi<{ stockRequests: StockRequestRecord[] }>(
-    '/api/stock-requests',
+    withListQuery('/api/stock-requests', query),
     { method: 'GET' },
     token,
   )

@@ -1,7 +1,11 @@
 const mongoose = require('mongoose');
-const { Notification } = require('../model/notification.model');
+const {
+  Notification,
+  NOTIFICATION_CATEGORIES,
+} = require('../model/notification.model');
 const notificationView = require('../view/notification.view');
 const { emitToTargets } = require('../socket/socketServer');
+const { readQueryFilters, escapeRegex } = require('./queryFilters');
 
 function buildRoleFilter(userRole) {
   const role = String(userRole || '').trim();
@@ -53,6 +57,31 @@ async function listNotifications(req, res) {
   try {
     const userEmail = String(req.user?.email || '').trim().toLowerCase();
     const filter = buildRoleFilter(req.user?.role);
+    const parsed = readQueryFilters(req, {
+      search: {},
+      read: { values: ['unread', 'read'], allValue: 'all' },
+      category: { values: NOTIFICATION_CATEGORIES },
+    });
+    if (parsed.error) return notificationView.sendError(res, 400, parsed.error);
+    const { search, read, category } = parsed.values;
+    if (category) filter.category = category;
+    if (read === 'read') {
+      filter.readBy = userEmail ? { $in: [userEmail] } : { $in: [] };
+    } else if (read === 'unread' && userEmail) {
+      filter.readBy = { $nin: [userEmail] };
+    }
+    if (search) {
+      const regex = new RegExp(escapeRegex(search), 'i');
+      filter.$and = (filter.$and || []).concat({
+        $or: [
+          { title: regex },
+          { message: regex },
+          { category: regex },
+          { referenceId: regex },
+          { actorName: regex },
+        ],
+      });
+    }
 
     const notifications = await Notification.find(filter)
       .sort({ createdAt: -1 })

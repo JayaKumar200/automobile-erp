@@ -17,7 +17,7 @@ interface SparePartDetailsModalProps {
   part: SparePartRecord | null
   open: boolean
   onOpenChange: (open: boolean) => void
-  onOpenAdjust: (part: SparePartRecord) => void
+  onOpenAdjust?: (part: SparePartRecord) => void
 }
 
 export function SparePartDetailsModal({
@@ -126,17 +126,19 @@ export function SparePartDetailsModal({
           >
             Close
           </Button>
-          <Button
-            type="button"
-            onClick={() => {
-              onOpenChange(false)
-              onOpenAdjust(part)
-            }}
-            className="bg-[#175441] text-white hover:bg-[#114233]"
-          >
-            <SlidersHorizontal className="size-4" aria-hidden="true" />
-            Adjust Spare Part
-          </Button>
+          {onOpenAdjust && (
+            <Button
+              type="button"
+              onClick={() => {
+                onOpenChange(false)
+                onOpenAdjust(part)
+              }}
+              className="bg-[#175441] text-white hover:bg-[#114233]"
+            >
+              <SlidersHorizontal className="size-4" aria-hidden="true" />
+              Adjust Spare Part
+            </Button>
+          )}
         </DialogFooter>
       </DialogContent>
     </Dialog>
