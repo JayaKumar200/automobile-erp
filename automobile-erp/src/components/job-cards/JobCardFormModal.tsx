@@ -123,6 +123,12 @@ function buildInitialValues(
       customerId: initialData.customerId,
       customerName: initialData.customerName,
       customerPhone: initialData.customerPhone,
+      customerEmail: initialData.customerEmail || '',
+      billingAddress: initialData.billingAddress || '',
+      billingCity: initialData.billingCity || '',
+      billingCountry: initialData.billingCountry || '',
+      billingPincode: initialData.billingPincode || '',
+      customerGstin: initialData.customerGstin || '',
       vehicleId: initialData.vehicleId,
       vehicleRegNo: initialData.vehicleRegNo,
       vehicleModel: initialData.vehicleModel,
@@ -153,6 +159,12 @@ function buildInitialValues(
     customerId: '',
     customerName: '',
     customerPhone: '',
+    customerEmail: '',
+    billingAddress: '',
+    billingCity: '',
+    billingCountry: '',
+    billingPincode: '',
+    customerGstin: '',
     vehicleId: '',
     vehicleRegNo: '',
     vehicleModel: '',
@@ -324,11 +336,18 @@ function JobCardFormBody({
       customerId: found.id,
       customerName: found.name,
       customerPhone: found.mobile,
+      customerEmail: found.email,
+      billingAddress: found.billingAddress,
+      billingCity: found.billingCity,
+      billingCountry: found.billingCountry,
+      billingPincode: found.billingPincode,
+      customerGstin: found.gstin ?? '',
     }))
     setErrors((prev) => ({
       ...prev,
       customerName: undefined,
       customerPhone: undefined,
+      customerEmail: undefined,
     }))
   }
 
@@ -359,6 +378,36 @@ function JobCardFormBody({
       customerPhone: prev.customerPhone.trim()
         ? prev.customerPhone
         : found.ownerPhone,
+      customerEmail:
+        prev.customerEmail.trim() ||
+        linkedCustomer?.email ||
+        found.ownerEmail ||
+        '',
+      billingAddress:
+        prev.billingAddress.trim() ||
+        linkedCustomer?.billingAddress ||
+        found.billingAddress ||
+        '',
+      billingCity:
+        prev.billingCity.trim() ||
+        linkedCustomer?.billingCity ||
+        found.billingCity ||
+        '',
+      billingCountry:
+        prev.billingCountry.trim() ||
+        linkedCustomer?.billingCountry ||
+        found.billingCountry ||
+        '',
+      billingPincode:
+        prev.billingPincode.trim() ||
+        linkedCustomer?.billingPincode ||
+        found.billingPincode ||
+        '',
+      customerGstin:
+        prev.customerGstin.trim() ||
+        linkedCustomer?.gstin ||
+        found.customerGstin ||
+        '',
     }))
     setErrors((prev) => ({
       ...prev,
@@ -401,6 +450,28 @@ function JobCardFormBody({
         customerId: linkedCustomer?.id || prev.customerId,
         customerName: matched.ownerName || prev.customerName,
         customerPhone: matched.ownerPhone || prev.customerPhone,
+        customerEmail:
+          linkedCustomer?.email || matched.ownerEmail || prev.customerEmail,
+        billingAddress:
+          linkedCustomer?.billingAddress ||
+          matched.billingAddress ||
+          prev.billingAddress,
+        billingCity:
+          linkedCustomer?.billingCity ||
+          matched.billingCity ||
+          prev.billingCity,
+        billingCountry:
+          linkedCustomer?.billingCountry ||
+          matched.billingCountry ||
+          prev.billingCountry,
+        billingPincode:
+          linkedCustomer?.billingPincode ||
+          matched.billingPincode ||
+          prev.billingPincode,
+        customerGstin:
+          linkedCustomer?.gstin ||
+          matched.customerGstin ||
+          prev.customerGstin,
       }))
       setErrors((prev) => ({
         ...prev,
@@ -492,6 +563,7 @@ function JobCardFormBody({
       promisedDeliveryDate: true,
       customerName: true,
       customerPhone: true,
+      customerEmail: true,
       branchName: true,
       vehicleRegNo: true,
       vehicleModel: true,
@@ -524,6 +596,12 @@ function JobCardFormBody({
           jobCardNumber: values.jobCardNumber.trim().toUpperCase(),
           customerName: values.customerName.trim(),
           customerPhone: values.customerPhone.trim(),
+          customerEmail: values.customerEmail.trim().toLowerCase(),
+          billingAddress: values.billingAddress.trim(),
+          billingCity: values.billingCity.trim(),
+          billingCountry: values.billingCountry.trim(),
+          billingPincode: values.billingPincode.trim(),
+          customerGstin: values.customerGstin.trim().toUpperCase(),
           vehicleRegNo: values.vehicleRegNo.trim().toUpperCase(),
           vehicleModel: values.vehicleModel.trim(),
           branchName: values.branchName.trim(),
@@ -780,7 +858,7 @@ function JobCardFormBody({
                 <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
                   <Field>
                     <FieldLabel htmlFor="jc-customer-name">
-                      Customer Name *
+                      Owner / Customer Name *
                     </FieldLabel>
                     <Input
                       id="jc-customer-name"
@@ -797,7 +875,7 @@ function JobCardFormBody({
 
                   <Field>
                     <FieldLabel htmlFor="jc-customer-phone">
-                      Customer Phone *
+                      Owner Phone *
                     </FieldLabel>
                     <Input
                       id="jc-customer-phone"
@@ -810,6 +888,22 @@ function JobCardFormBody({
                       aria-invalid={Boolean(errors.customerPhone)}
                     />
                     <FieldError>{errors.customerPhone}</FieldError>
+                  </Field>
+
+                  <Field>
+                    <FieldLabel htmlFor="jc-owner-email">Owner Email</FieldLabel>
+                    <Input
+                      id="jc-owner-email"
+                      type="email"
+                      value={values.customerEmail}
+                      onChange={(e) =>
+                        setFieldValue('customerEmail', e.target.value)
+                      }
+                      onBlur={() => handleFieldBlur('customerEmail')}
+                      placeholder="owner@example.com"
+                      aria-invalid={Boolean(errors.customerEmail)}
+                    />
+                    <FieldError>{errors.customerEmail}</FieldError>
                   </Field>
 
                   <Field>
@@ -978,6 +1072,79 @@ function JobCardFormBody({
                           ))}
                         </SelectContent>
                       </Select>
+                    </Field>
+                  </div>
+                </div>
+                <div className="space-y-3 rounded-lg border border-border/70 bg-background p-3">
+                  <div>
+                    <h3 className="text-sm font-semibold">Billing Address</h3>
+                    <p className="text-xs text-muted-foreground">
+                      Optional customer billing details for invoices and records.
+                    </p>
+                  </div>
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                    <Field className="sm:col-span-2 lg:col-span-2">
+                      <FieldLabel htmlFor="jc-billing-address">
+                        Address
+                      </FieldLabel>
+                      <Input
+                        id="jc-billing-address"
+                        value={values.billingAddress}
+                        onChange={(e) =>
+                          setFieldValue('billingAddress', e.target.value)
+                        }
+                        placeholder="Street address"
+                      />
+                    </Field>
+                    <Field>
+                      <FieldLabel htmlFor="jc-billing-city">City</FieldLabel>
+                      <Input
+                        id="jc-billing-city"
+                        value={values.billingCity}
+                        onChange={(e) =>
+                          setFieldValue('billingCity', e.target.value)
+                        }
+                        placeholder="City"
+                      />
+                    </Field>
+                    <Field>
+                      <FieldLabel htmlFor="jc-billing-country">Country</FieldLabel>
+                      <Input
+                        id="jc-billing-country"
+                        value={values.billingCountry}
+                        onChange={(e) =>
+                          setFieldValue('billingCountry', e.target.value)
+                        }
+                        placeholder="Country"
+                      />
+                    </Field>
+                    <Field>
+                      <FieldLabel htmlFor="jc-billing-pincode">
+                        Postal Code
+                      </FieldLabel>
+                      <Input
+                        id="jc-billing-pincode"
+                        value={values.billingPincode}
+                        onChange={(e) =>
+                          setFieldValue('billingPincode', e.target.value)
+                        }
+                        placeholder="Postal code"
+                      />
+                    </Field>
+                    <Field className="sm:col-span-2">
+                      <FieldLabel htmlFor="jc-customer-gstin">GSTIN</FieldLabel>
+                      <Input
+                        id="jc-customer-gstin"
+                        value={values.customerGstin}
+                        onChange={(e) =>
+                          setFieldValue(
+                            'customerGstin',
+                            e.target.value.toUpperCase(),
+                          )
+                        }
+                        placeholder="GST registration number"
+                        className="uppercase"
+                      />
                     </Field>
                   </div>
                 </div>

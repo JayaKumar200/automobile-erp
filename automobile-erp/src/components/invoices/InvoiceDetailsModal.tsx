@@ -1,4 +1,4 @@
-import { CarFront, FileDown, Pencil } from 'lucide-react'
+import { FileDown, Pencil } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -20,6 +20,8 @@ import {
 import { calculateLineItemTotals } from '@/data/invoices-data'
 import {
   computeInvoiceTaxBreakdown,
+  formatOfficeAddressLine,
+  formatOfficeContactLine,
   generateInvoicePdf,
 } from '@/lib/invoice-pdf'
 import type { InvoicePaymentStatus, InvoiceRecord } from '@/types/invoices'
@@ -57,6 +59,8 @@ export function InvoiceDetailsModal({
 
   const tax = computeInvoiceTaxBreakdown(invoice, officeSettings)
   const balanceDue = Math.max(0, invoice.totalAmount - invoice.paidAmount)
+  const officeAddressLine = formatOfficeAddressLine(officeSettings)
+  const officeContactLine = formatOfficeContactLine(officeSettings)
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -73,28 +77,29 @@ export function InvoiceDetailsModal({
           {/* Top Branded Header */}
           <div className="flex flex-col justify-between gap-4 bg-[#175441] px-6 py-5 text-white sm:flex-row sm:items-start">
             <div className="flex items-start gap-3.5 pr-8">
-              <div className="flex size-12 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-white/25 bg-white/15">
-                {officeSettings.logoUrl ? (
-                  <img
-                    src={officeSettings.logoUrl}
-                    alt={officeSettings.organizationName}
-                    className="size-full object-cover"
-                  />
-                ) : (
-                  <CarFront className="size-6" aria-hidden="true" />
-                )}
+              <div className="flex size-12 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-white/25 bg-white">
+                <img
+                  src={
+                    officeSettings.logoUrl || '/automobile-office-logo.jpeg'
+                  }
+                  alt={officeSettings.organizationName}
+                  className="size-full object-contain"
+                />
               </div>
               <div className="space-y-1">
                 <h2 className="text-lg font-bold tracking-tight">
                   {officeSettings.organizationName}
                 </h2>
-                <p className="text-xs text-emerald-50/90">
-                  {officeSettings.address}, {officeSettings.city},{' '}
-                  {officeSettings.state} - {officeSettings.pincode}
-                </p>
-                <p className="font-mono text-xs text-emerald-50/90">
-                  GSTIN: {officeSettings.gstin} &bull; Ph: {officeSettings.phone}
-                </p>
+                {officeAddressLine && (
+                  <p className="text-xs text-emerald-50/90">
+                    {officeAddressLine}
+                  </p>
+                )}
+                {officeContactLine && (
+                  <p className="font-mono text-xs text-emerald-50/90">
+                    {officeContactLine}
+                  </p>
+                )}
               </div>
             </div>
 

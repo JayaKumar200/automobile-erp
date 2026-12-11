@@ -1,8 +1,16 @@
 const mongoose = require('mongoose');
-const { StockRequest } = require('../model/stockRequest.model');
+const {
+  StockRequest,
+  STOCK_REQUEST_STATUSES,
+  INCOMING_CONFIRMATION_STATUSES,
+} = require('../model/stockRequest.model');
 const stockRequestView = require('../view/stockRequest.view');
 const { createAndEmitNotification } = require('./notification.controller');
 const { emitToTargets } = require('../socket/socketServer');
+const {
+  readQueryFilters,
+  addSearchFilter,
+} = require('./queryFilters');
 
 function formatDateNow() {
   return new Date().toLocaleDateString('en-GB', {
@@ -24,7 +32,28 @@ async function generateNextRequestCode() {
 
 async function listStockRequests(req, res) {
   try {
-    const requests = await StockRequest.find({}).sort({ createdAt: -1 }).lean();
+    const parsed = readQueryFilters(req, {
+      search: {},
+      status: { values: STOCK_REQUEST_STATUSES },
+      incomingStatus: { values: INCOMING_CONFIRMATION_STATUSES },
+    });
+    if (parsed.error) return stockRequestView.sendError(res, 400, parsed.error);
+    const filter = {};
+    if (parsed.values.status) filter.status = parsed.values.status;
+    if (parsed.values.incomingStatus) {
+      filter.incomingStatus = parsed.values.incomingStatus;
+    }
+    addSearchFilter(filter, parsed.values.search, [
+      'requestCode',
+      'requestedBy',
+      'targetBranch',
+      'partName',
+      'barcode',
+      'reason',
+    ], true);
+    const requests = await StockRequest.find(filter)
+      .sort({ createdAt: -1 })
+      .lean();
     return stockRequestView.sendStockRequestList(res, requests);
   } catch (error) {
     console.error('List stock requests error:', error);

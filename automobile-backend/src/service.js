@@ -18,6 +18,13 @@ const notificationRouter = require('./router/notification.router');
 const stockRequestRouter = require('./router/stockRequest.router');
 const attendanceRouter = require('./router/attendance.router');
 const userRouter = require('./router/user.router');
+const settingsRouter = require('./router/settings.router');
+const roleRouter = require('./router/role.router');
+const customerRouter = require('./router/customer.router');
+const vehicleRouter = require('./router/vehicle.router');
+const inventoryRouter = require('./router/inventory.router');
+const invoiceRouter = require('./router/invoice.router');
+const appointmentRouter = require('./router/appointment.router');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -29,7 +36,7 @@ app.use(
   }),
 );
 
-app.use(express.json());
+app.use(express.json({ limit: '10mb' }));
 
 app.get('/', (req, res) => {
   res.status(200).json({
@@ -46,6 +53,13 @@ app.use('/api/notifications', notificationRouter);
 app.use('/api/stock-requests', stockRequestRouter);
 app.use('/api/attendance', attendanceRouter);
 app.use('/api/users', userRouter);
+app.use('/api/settings', settingsRouter);
+app.use('/api/roles', roleRouter);
+app.use('/api/customers', customerRouter);
+app.use('/api/vehicles', vehicleRouter);
+app.use('/api/inventory', inventoryRouter);
+app.use('/api/invoices', invoiceRouter);
+app.use('/api/appointments', appointmentRouter);
 
 const httpServer = http.createServer(app);
 initSocketServer(httpServer);

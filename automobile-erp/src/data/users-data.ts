@@ -8,6 +8,7 @@ export const ERP_MODULE_OPTIONS: ErpModuleOption[] = [
   { id: 'dashboard', label: 'Dashboard', category: 'Core' },
   { id: 'crm', label: 'CRM & Leads', category: 'Core' },
   { id: 'customers', label: 'Customers', category: 'Core' },
+  { id: 'appointments', label: 'Appointments', category: 'Core' },
   { id: 'vehicles', label: 'Vehicle Management', category: 'Core' },
   { id: 'job-cards', label: 'Job Cards', category: 'Workshop' },
   {
@@ -53,7 +54,7 @@ export const DEFAULT_ROLES: RoleRecord[] = [
     description:
       'Handles invoices & billing, CRM leads, customer records, vehicles, attendance, and alerts.',
     isDefault: true,
-    modules: ['invoices', 'crm', 'customers', 'vehicles', 'attendance', 'notifications'],
+    modules: ['invoices', 'crm', 'customers', 'appointments', 'vehicles', 'attendance', 'notifications'],
     createdAt: 'System Default',
   },
   {
@@ -62,7 +63,7 @@ export const DEFAULT_ROLES: RoleRecord[] = [
     description:
       'Oversees vehicle management, workshop job cards, and service notifications.',
     isDefault: true,
-    modules: ['vehicles', 'job-cards', 'attendance', 'notifications'],
+    modules: ['vehicles', 'appointments', 'job-cards', 'attendance', 'notifications'],
     createdAt: 'System Default',
   },
 ]

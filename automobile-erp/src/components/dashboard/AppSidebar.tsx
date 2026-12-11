@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { CarFront, ChevronDown, ChevronRight, LogOut } from 'lucide-react'
+import { ChevronDown, ChevronRight, LogOut } from 'lucide-react'
 import { Spinner } from '@/components/ui/spinner'
 import {
   Sidebar,
@@ -68,16 +68,14 @@ export function AppSidebar({
     <Sidebar collapsible="icon">
       <SidebarHeader className="border-b border-sidebar-border px-3 py-3.5">
         <div className="flex items-center gap-3 overflow-hidden">
-          <span className="inline-flex size-9 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-white/20 bg-white/15 text-white">
-            {logoUrl ? (
-              <img
-                src={logoUrl}
-                alt={brandName}
-                className="size-full object-cover"
-              />
-            ) : (
-              <CarFront className="size-5" aria-hidden="true" />
-            )}
+          <span className="inline-flex size-9 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-white/20 bg-white">
+            <img
+              src={logoUrl || '/automobile-office-logo.jpeg'}
+              alt={brandName}
+              className={
+                logoUrl ? 'size-full object-cover' : 'size-full object-contain'
+              }
+            />
           </span>
           {!isCollapsed && (
             <div className="min-w-0">

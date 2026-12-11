@@ -73,6 +73,17 @@ const jobCardSchema = new mongoose.Schema(
       required: true,
       trim: true,
     },
+    customerEmail: {
+      type: String,
+      default: '',
+      lowercase: true,
+      trim: true,
+    },
+    billingAddress: { type: String, default: '', trim: true },
+    billingCity: { type: String, default: '', trim: true },
+    billingCountry: { type: String, default: '', trim: true },
+    billingPincode: { type: String, default: '', trim: true },
+    customerGstin: { type: String, default: '', uppercase: true, trim: true },
     vehicleId: {
       type: String,
       default: '',

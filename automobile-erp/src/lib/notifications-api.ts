@@ -1,9 +1,7 @@
 import { getStoredAuthSession } from '@/lib/auth-api'
+import { withListQuery } from '@/lib/list-query'
+import { API_BASE_URL } from '@/lib/utils'
 import type { ErpNotificationItem } from '@/types/notifications'
-
-const API_BASE_URL = (
-  import.meta.env.VITE_API_BASE_URL || 'http://localhost:3000'
-).replace(/\/+$/, '')
 
 interface ApiResponse<T> {
   success: boolean
@@ -56,11 +54,12 @@ async function requestNotifications<T>(
 
 export async function fetchNotificationsApi(
   token?: string,
+  query?: string,
 ): Promise<{ notifications: ErpNotificationItem[]; unreadCount: number }> {
   return requestNotifications<{
     notifications: ErpNotificationItem[]
     unreadCount: number
-  }>('/api/notifications', { method: 'GET' }, token)
+  }>(withListQuery('/api/notifications', query), { method: 'GET' }, token)
 }
 
 export async function markNotificationReadApi(

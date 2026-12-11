@@ -59,6 +59,7 @@ export interface StockTransferValues {
   requestId: string
   partId: string
   targetManager: string
+  targetManagerEmail?: string
   targetBranch: string
   quantity: string
   note: string
@@ -95,7 +96,9 @@ export interface CreateStockRequestValues {
   requestedBy: string
 }
 
-export type TransferStatus = 'Dispatched' | 'In Transit' | 'Received'
+export type TransferStatus = 'Dispatched' | 'In Transit' | 'Received' | 'Rejected'
+
+export type TransferManagerDecision = 'Pending' | 'Accepted' | 'Rejected'
 
 export interface StockTransferRecord {
   id: string
@@ -105,8 +108,14 @@ export interface StockTransferRecord {
   barcode: string
   quantity: number
   targetManager: string
+  targetManagerEmail?: string
+  dispatchedBy?: string
   targetBranch: string
   requestId?: string
   note: string
   status: TransferStatus
+  managerDecision?: TransferManagerDecision
+  decidedBy?: string
+  decidedAt?: string
+  decisionNote?: string
 }

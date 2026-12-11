@@ -61,6 +61,12 @@ export interface JobCardItem {
   customerId: string
   customerName: string
   customerPhone: string
+  customerEmail: string
+  billingAddress: string
+  billingCity: string
+  billingCountry: string
+  billingPincode: string
+  customerGstin: string
   vehicleId: string
   vehicleRegNo: string
   vehicleModel: string
@@ -88,6 +94,12 @@ export interface JobCardFormValues {
   customerId: string
   customerName: string
   customerPhone: string
+  customerEmail: string
+  billingAddress: string
+  billingCity: string
+  billingCountry: string
+  billingPincode: string
+  customerGstin: string
   vehicleId: string
   vehicleRegNo: string
   vehicleModel: string

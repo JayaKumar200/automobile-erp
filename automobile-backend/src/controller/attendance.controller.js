@@ -4,11 +4,13 @@ const {
   LeaveRequest,
   ATTENDANCE_STATUSES,
   LEAVE_TYPES,
+  LEAVE_STATUSES,
 } = require('../model/attendance.model');
 const User = require('../model/user.model');
 const attendanceView = require('../view/attendance.view');
 const { createAndEmitNotification } = require('./notification.controller');
 const { emitToTargets } = require('../socket/socketServer');
+const { readQueryFilters, addSearchFilter } = require('./queryFilters');
 
 function makeStaffKey(email, name) {
   const cleanEmail = String(email || '').trim().toLowerCase();
@@ -174,15 +176,58 @@ function buildUserSummaries({ records, leaves, dbUsers, monthFilter }) {
 
 async function getAttendanceOverview(req, res) {
   try {
+    const parsed = readQueryFilters(req, {
+      month: { allValue: null },
+      search: {},
+      status: { values: ATTENDANCE_STATUSES },
+      leaveStatus: { values: LEAVE_STATUSES },
+      staff: {},
+    });
+    if (parsed.error) return attendanceView.sendError(res, 400, parsed.error);
+    const { month, search, status, leaveStatus, staff } = parsed.values;
+    if (month && !/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) {
+      return attendanceView.sendError(res, 400, 'Invalid month filter.');
+    }
+
     const isSuperAdmin =
       String(req.user?.role || '').trim().toLowerCase() === 'super admin';
-    const monthFilter =
-      typeof req.query.month === 'string' ? req.query.month.trim() : '';
+    const monthFilter = month;
 
     const currentEmail = String(req.user?.email || '').trim().toLowerCase();
     const recordFilter = isSuperAdmin ? {} : { staffKey: currentEmail };
     const leaveFilter = isSuperAdmin ? {} : { staffKey: currentEmail };
     const userFilter = isSuperAdmin ? {} : { email: currentEmail };
+    if (staff) {
+      if (!isSuperAdmin && staff.toLowerCase() !== currentEmail) {
+        return attendanceView.sendError(
+          res,
+          403,
+          'You can only filter attendance for your own account.',
+        );
+      }
+      if (isSuperAdmin) {
+        recordFilter.staffKey = staff;
+        leaveFilter.staffKey = staff;
+        userFilter.email = staff;
+      }
+    }
+    if (status) recordFilter.status = status;
+    if (leaveStatus) leaveFilter.status = leaveStatus;
+    addSearchFilter(recordFilter, search, [
+      'userName',
+      'userRole',
+      'date',
+      'notes',
+      'branchName',
+    ]);
+    addSearchFilter(leaveFilter, search, [
+      'leaveCode',
+      'userName',
+      'leaveType',
+      'reason',
+      'branchName',
+    ]);
+    addSearchFilter(userFilter, search, ['name', 'email', 'role', 'branch']);
 
     const [records, leaves, dbUsers] = await Promise.all([
       AttendanceRecord.find(recordFilter).sort({ date: -1, createdAt: -1 }).lean(),
@@ -349,11 +394,20 @@ async function createLeaveRequest(req, res) {
     if (!LEAVE_TYPES.includes(leaveType)) {
       return attendanceView.sendError(res, 400, 'Invalid leave type.');
     }
+    const now = new Date();
+    const todayIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
     if (!fromDate || !toDate) {
       return attendanceView.sendError(
         res,
         400,
         'From date and To date are required.',
+      );
+    }
+    if (fromDate < todayIso) {
+      return attendanceView.sendError(
+        res,
+        400,
+        'Past dates are not allowed for leave requests.',
       );
     }
     if (toDate < fromDate) {

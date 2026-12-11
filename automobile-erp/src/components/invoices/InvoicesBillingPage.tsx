@@ -25,6 +25,11 @@ import {
 } from '@/components/ui/table'
 import { INITIAL_INVOICES } from '@/data/invoices-data'
 import { useDebounce } from '@/hooks/use-debounce'
+import {
+  EMPTY_SERVER_LIST,
+  useServerFilteredList,
+} from '@/hooks/use-server-filtered-list'
+import { buildListQuery } from '@/lib/list-query'
 import { generateInvoicePdf } from '@/lib/invoice-pdf'
 import type { CustomerRecord } from '@/types/crm'
 import type { InvoicePaymentStatus, InvoiceRecord, InvoiceType } from '@/types/invoices'
@@ -41,8 +46,13 @@ interface InvoicesBillingPageProps {
   officeSettings: OfficeSettings
   invoices?: InvoiceRecord[]
   onInvoicesChange?: React.Dispatch<React.SetStateAction<InvoiceRecord[]>>
+  onSaveInvoice?: (
+    record: InvoiceRecord,
+    isDraft: boolean,
+  ) => Promise<InvoiceRecord>
   availableBranches?: string[]
   globalSearchQuery?: string
+  onFilterInvoices: (query: string) => Promise<InvoiceRecord[]>
 }
 
 function getStatusVariant(status: InvoicePaymentStatus) {
@@ -66,8 +76,10 @@ export function InvoicesBillingPage({
   officeSettings,
   invoices: controlledInvoices,
   onInvoicesChange,
+  onSaveInvoice: onSaveInvoiceProp,
   availableBranches = [],
   globalSearchQuery = '',
+  onFilterInvoices,
 }: InvoicesBillingPageProps) {
   const [internalInvoices, setInternalInvoices] =
     useState<InvoiceRecord[]>(INITIAL_INVOICES)
@@ -90,22 +102,14 @@ export function InvoicesBillingPage({
   const debouncedGlobal = useDebounce(globalSearchQuery, 300)
   const effectiveSearch = (debouncedSearch || debouncedGlobal).trim().toLowerCase()
 
-  const filteredInvoices = useMemo(() => {
-    return invoices.filter((inv) => {
-      const matchesQuery =
-        !effectiveSearch ||
-        inv.invoiceNumber.toLowerCase().includes(effectiveSearch) ||
-        inv.customerName.toLowerCase().includes(effectiveSearch) ||
-        inv.vehicleNumber.toLowerCase().includes(effectiveSearch) ||
-        inv.branchName.toLowerCase().includes(effectiveSearch)
-
-      const matchesType = typeFilter === 'All' || inv.invoiceType === typeFilter
-      const matchesStatus =
-        statusFilter === 'All' || inv.paymentStatus === statusFilter
-
-      return matchesQuery && matchesType && matchesStatus
-    })
-  }, [invoices, effectiveSearch, typeFilter, statusFilter])
+  const filterQuery = buildListQuery({
+    search: effectiveSearch,
+    type: typeFilter,
+    status: statusFilter,
+  })
+  const { items: filteredResults, error: filterError } =
+    useServerFilteredList(invoices, filterQuery, onFilterInvoices)
+  const filteredInvoices = filteredResults ?? EMPTY_SERVER_LIST
 
   const totalPages = Math.max(1, Math.ceil(filteredInvoices.length / pageSize))
   const safePage = Math.min(currentPage, totalPages)
@@ -125,7 +129,20 @@ export function InvoicesBillingPage({
     return `INV-${yearShort}-${maxNum + 1}`
   }, [invoices])
 
-  const handleSaveInvoice = (record: InvoiceRecord, isDraft: boolean) => {
+  const handleSaveInvoice = async (record: InvoiceRecord, isDraft: boolean) => {
+    if (onSaveInvoiceProp) {
+      const saved = await onSaveInvoiceProp(record, isDraft)
+      setEditingDraft(null)
+      setViewMode('list')
+      setCurrentPage(1)
+      setToast(
+        isDraft
+          ? `Saved draft invoice ${saved.invoiceNumber}.`
+          : `Created invoice ${saved.invoiceNumber} for ${saved.customerName}.`,
+      )
+      return
+    }
+
     setInvoices((prev) => {
       const existsById = prev.some((inv) => inv.id === record.id)
       if (existsById) {
@@ -169,13 +186,16 @@ export function InvoicesBillingPage({
         jobCards={jobCards}
         existingInvoices={invoices}
         availableBranches={availableBranches}
+        officeSettings={officeSettings}
         suggestedInvoiceNumber={nextInvoiceNumber}
         initialDraft={editingDraft}
         onCancel={() => {
           setEditingDraft(null)
           setViewMode('list')
         }}
-        onSaveInvoice={handleSaveInvoice}
+        onSaveInvoice={(record, isDraft) => {
+          void handleSaveInvoice(record, isDraft)
+        }}
       />
     )
   }
@@ -185,6 +205,11 @@ export function InvoicesBillingPage({
 
   return (
     <div className="flex flex-col gap-5">
+      {filterError && (
+        <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-2.5 text-sm text-rose-800">
+          {filterError}
+        </div>
+      )}
       <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
         <div>
           <h1 className="text-xl font-semibold tracking-tight text-foreground">

@@ -7,6 +7,7 @@ const {
 } = require('../model/jobCard.model');
 const jobCardView = require('../view/jobCard.view');
 const { createAndEmitNotification } = require('./notification.controller');
+const { readQueryFilters, addSearchFilter } = require('./queryFilters');
 
 const VALID_TASK_CATEGORIES = ['Labour', 'Spare Part', 'Inspection'];
 const VALID_FUEL_TYPES = ['Diesel', 'Petrol', 'EV / Hybrid', 'CNG'];
@@ -150,22 +151,28 @@ function validateJobCardPayload(body, isUpdate = false) {
   ) {
     return 'Invalid fuel type.';
   }
+  if (
+    body?.customerEmail !== undefined &&
+    body.customerEmail !== '' &&
+    (typeof body.customerEmail !== 'string' ||
+      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(body.customerEmail.trim()))
+  ) {
+    return 'Enter a valid owner email address.';
+  }
 
   return null;
 }
 
 async function listJobCards(req, res) {
   try {
-    const search =
-      typeof req.query.search === 'string' ? req.query.search.trim() : '';
-    const status =
-      typeof req.query.status === 'string' ? req.query.status.trim() : '';
-    const priority =
-      typeof req.query.priority === 'string' ? req.query.priority.trim() : '';
-    const branchName =
-      typeof req.query.branchName === 'string'
-        ? req.query.branchName.trim()
-        : '';
+    const parsed = readQueryFilters(req, {
+      search: {},
+      status: { values: JOB_CARD_STATUSES },
+      priority: { values: JOB_CARD_PRIORITIES },
+      branchName: {},
+    });
+    if (parsed.error) return jobCardView.sendError(res, 400, parsed.error);
+    const { search, status, priority, branchName } = parsed.values;
 
     const page = Math.max(1, parseInt(String(req.query.page || '1'), 10) || 1);
     const limit = Math.min(
@@ -174,31 +181,18 @@ async function listJobCards(req, res) {
     );
 
     const filter = {};
-    if (status && status !== 'All' && JOB_CARD_STATUSES.includes(status)) {
-      filter.status = status;
-    }
-    if (
-      priority &&
-      priority !== 'All' &&
-      JOB_CARD_PRIORITIES.includes(priority)
-    ) {
-      filter.priority = priority;
-    }
-    if (branchName && branchName !== 'All') {
-      filter.branchName = branchName;
-    }
-    if (search) {
-      const regex = new RegExp(search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
-      filter.$or = [
-        { jobCardNumber: regex },
-        { customerName: regex },
-        { customerPhone: regex },
-        { vehicleRegNo: regex },
-        { vehicleModel: regex },
-        { assignedTechnician: regex },
-        { serviceBay: regex },
-      ];
-    }
+    if (status) filter.status = status;
+    if (priority) filter.priority = priority;
+    if (branchName) filter.branchName = branchName;
+    addSearchFilter(filter, search, [
+      'jobCardNumber',
+      'customerName',
+      'customerPhone',
+      'vehicleRegNo',
+      'vehicleModel',
+      'assignedTechnician',
+      'serviceBay',
+    ]);
 
     const [total, jobCards, summary] = await Promise.all([
       JobCard.countDocuments(filter),
@@ -292,6 +286,30 @@ async function createJobCard(req, res) {
         typeof req.body?.customerId === 'string' ? req.body.customerId.trim() : '',
       customerName: req.body.customerName.trim(),
       customerPhone: req.body.customerPhone.trim(),
+      customerEmail:
+        typeof req.body?.customerEmail === 'string'
+          ? req.body.customerEmail.trim().toLowerCase()
+          : '',
+      billingAddress:
+        typeof req.body?.billingAddress === 'string'
+          ? req.body.billingAddress.trim()
+          : '',
+      billingCity:
+        typeof req.body?.billingCity === 'string'
+          ? req.body.billingCity.trim()
+          : '',
+      billingCountry:
+        typeof req.body?.billingCountry === 'string'
+          ? req.body.billingCountry.trim()
+          : '',
+      billingPincode:
+        typeof req.body?.billingPincode === 'string'
+          ? req.body.billingPincode.trim()
+          : '',
+      customerGstin:
+        typeof req.body?.customerGstin === 'string'
+          ? req.body.customerGstin.trim().toUpperCase()
+          : '',
       vehicleId:
         typeof req.body?.vehicleId === 'string' ? req.body.vehicleId.trim() : '',
       vehicleRegNo: req.body.vehicleRegNo.trim().toUpperCase(),
@@ -394,6 +412,12 @@ async function updateJobCard(req, res) {
       'customerId',
       'customerName',
       'customerPhone',
+      'customerEmail',
+      'billingAddress',
+      'billingCity',
+      'billingCountry',
+      'billingPincode',
+      'customerGstin',
       'vehicleId',
       'vehicleModel',
       'branchName',

@@ -7,6 +7,7 @@ const {
 } = require('../model/vehicleSale.model');
 const vehicleSaleView = require('../view/vehicleSale.view');
 const { createAndEmitNotification } = require('./notification.controller');
+const { readQueryFilters, addSearchFilter } = require('./queryFilters');
 
 const VALID_FUEL_TYPES = ['Petrol', 'Diesel', 'EV / Hybrid', 'CNG'];
 const VALID_TRANSMISSIONS = ['Automatic', 'Manual'];
@@ -125,10 +126,13 @@ function validateSalePayload(body, isUpdate = false) {
 
 async function listVehicleSales(req, res) {
   try {
-    const search =
-      typeof req.query.search === 'string' ? req.query.search.trim() : '';
-    const saleStage =
-      typeof req.query.saleStage === 'string' ? req.query.saleStage.trim() : '';
+    const parsed = readQueryFilters(req, {
+      search: {},
+      saleStage: { values: SALE_STAGES },
+      financeType: { values: FINANCE_TYPES },
+    });
+    if (parsed.error) return vehicleSaleView.sendError(res, 400, parsed.error);
+    const { search, saleStage, financeType } = parsed.values;
     const page = Math.max(1, parseInt(String(req.query.page || '1'), 10) || 1);
     const limit = Math.min(
       100,
@@ -136,23 +140,18 @@ async function listVehicleSales(req, res) {
     );
 
     const filter = {};
-    if (saleStage && saleStage !== 'All' && SALE_STAGES.includes(saleStage)) {
-      filter.saleStage = saleStage;
-    }
-    if (search) {
-      const regex = new RegExp(
-        search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'),
-        'i',
-      );
-      filter.$or = [
-        { dealNumber: regex },
-        { customerName: regex },
-        { customerPhone: regex },
-        { vehicleMake: regex },
-        { vehicleModel: regex },
-        { vin: regex },
-      ];
-    }
+    if (saleStage) filter.saleStage = saleStage;
+    if (financeType) filter.financeType = financeType;
+    addSearchFilter(filter, search, [
+      'dealNumber',
+      'customerName',
+      'customerPhone',
+      'vehicleMake',
+      'vehicleModel',
+      'vin',
+      'branchName',
+      'salesExecutive',
+    ]);
 
     const [total, vehicleSales] = await Promise.all([
       VehicleSale.countDocuments(filter),

@@ -56,7 +56,9 @@ import {
 } from '@/components/ui/table'
 import { Textarea } from '@/components/ui/textarea'
 import { useDebounce } from '@/hooks/use-debounce'
+import { useServerFilteredList } from '@/hooks/use-server-filtered-list'
 import { getTodayIso } from '@/lib/date-utils'
+import { buildListQuery } from '@/lib/list-query'
 import {
   ATTENDANCE_STATUSES,
   LEAVE_STATUSES,
@@ -81,6 +83,12 @@ interface StaffDirectoryEntry {
   branchName: string
 }
 
+const EMPTY_ATTENDANCE_OVERVIEW = {
+  records: [] as AttendanceRecordItem[],
+  leaves: [] as LeaveRequestItem[],
+  userSummaries: [] as UserAttendanceSummary[],
+}
+
 interface AttendancePageProps {
   currentUser: {
     name: string
@@ -100,6 +108,13 @@ interface AttendancePageProps {
   globalSearchQuery?: string
   onMonthChange: (month: string) => void
   onRefresh: () => Promise<void>
+  onFilterAttendance: (
+    query: string,
+  ) => Promise<{
+    records: AttendanceRecordItem[]
+    leaves: LeaveRequestItem[]
+    userSummaries: UserAttendanceSummary[]
+  }>
   onMarkAttendance: (values: MarkAttendanceValues) => Promise<void>
   onDeleteRecord: (id: string) => Promise<void>
   onApplyLeave: (values: CreateLeaveValues) => Promise<void>
@@ -160,6 +175,7 @@ export function AttendancePage({
   globalSearchQuery = '',
   onMonthChange,
   onRefresh,
+  onFilterAttendance,
   onMarkAttendance,
   onDeleteRecord,
   onApplyLeave,
@@ -197,6 +213,28 @@ export function AttendancePage({
   const debouncedSearch = useDebounce(searchInput, 250)
   const debouncedGlobal = useDebounce(globalSearchQuery, 250)
   const effectiveSearch = (debouncedSearch || debouncedGlobal).trim().toLowerCase()
+  const filterQuery = buildListQuery({
+    month: selectedMonth,
+    search: effectiveSearch,
+    status: statusFilter,
+    leaveStatus: leaveStatusFilter,
+    staff: selectedStaffKey,
+  })
+  const attendanceSource = useMemo(
+    () => ({ records, leaves, userSummaries }),
+    [records, leaves, userSummaries],
+  )
+  const {
+    items: filteredAttendanceResults,
+    error: filterError,
+  } = useServerFilteredList(
+    attendanceSource,
+    filterQuery,
+    onFilterAttendance,
+  )
+  const filteredAttendanceData = filteredAttendanceResults ?? {
+    ...EMPTY_ATTENDANCE_OVERVIEW,
+  }
 
   const staffDirectory = useMemo<StaffDirectoryEntry[]>(() => {
     const map = new Map<string, StaffDirectoryEntry>()
@@ -304,54 +342,9 @@ export function AttendancePage({
     [mergedSummaries, myStaffKey],
   )
 
-  const filteredSummaries = useMemo(() => {
-    return mergedSummaries.filter((s) => {
-      if (selectedStaffKey !== 'All' && s.staffKey !== selectedStaffKey) {
-        return false
-      }
-      if (!effectiveSearch) return true
-      return (
-        s.userName.toLowerCase().includes(effectiveSearch) ||
-        s.userEmail.toLowerCase().includes(effectiveSearch) ||
-        s.userRole.toLowerCase().includes(effectiveSearch) ||
-        s.branchName.toLowerCase().includes(effectiveSearch)
-      )
-    })
-  }, [mergedSummaries, selectedStaffKey, effectiveSearch])
-
-  const filteredRecords = useMemo(() => {
-    return records.filter((r) => {
-      if (selectedStaffKey !== 'All' && r.staffKey !== selectedStaffKey) {
-        return false
-      }
-      if (statusFilter !== 'All' && r.status !== statusFilter) return false
-      if (!effectiveSearch) return true
-      return (
-        r.userName.toLowerCase().includes(effectiveSearch) ||
-        r.userRole.toLowerCase().includes(effectiveSearch) ||
-        r.date.includes(effectiveSearch) ||
-        r.notes.toLowerCase().includes(effectiveSearch)
-      )
-    })
-  }, [records, selectedStaffKey, statusFilter, effectiveSearch])
-
-  const filteredLeaves = useMemo(() => {
-    return leaves.filter((l) => {
-      if (selectedStaffKey !== 'All' && l.staffKey !== selectedStaffKey) {
-        return false
-      }
-      if (leaveStatusFilter !== 'All' && l.status !== leaveStatusFilter) {
-        return false
-      }
-      if (!effectiveSearch) return true
-      return (
-        l.leaveCode.toLowerCase().includes(effectiveSearch) ||
-        l.userName.toLowerCase().includes(effectiveSearch) ||
-        l.leaveType.toLowerCase().includes(effectiveSearch) ||
-        l.reason.toLowerCase().includes(effectiveSearch)
-      )
-    })
-  }, [leaves, selectedStaffKey, leaveStatusFilter, effectiveSearch])
+  const filteredSummaries = filteredAttendanceData.userSummaries
+  const filteredRecords = filteredAttendanceData.records
+  const filteredLeaves = filteredAttendanceData.leaves
 
   const kpiStats = useMemo(() => {
     const todayPresent = records.filter(
@@ -436,6 +429,11 @@ export function AttendancePage({
 
   return (
     <div className="flex flex-col gap-5">
+      {filterError && (
+        <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-2.5 text-sm text-rose-800">
+          {filterError}
+        </div>
+      )}
       {/* Header */}
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
@@ -1531,9 +1529,10 @@ function ApplyLeaveBody({
   const [userRole, setUserRole] = useState(currentUser.role)
   const [branchName, setBranchName] = useState(currentUser.branch)
 
+  const todayIso = getTodayIso()
   const [leaveType, setLeaveType] = useState<LeaveType>('Casual Leave')
-  const [fromDate, setFromDate] = useState(getTodayIso())
-  const [toDate, setToDate] = useState(getTodayIso())
+  const [fromDate, setFromDate] = useState(todayIso)
+  const [toDate, setToDate] = useState(todayIso)
   const [reason, setReason] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
@@ -1554,6 +1553,10 @@ function ApplyLeaveBody({
     e.preventDefault()
     if (!fromDate || !toDate) {
       setError('Both From Date and To Date are required.')
+      return
+    }
+    if (fromDate < todayIso) {
+      setError('Past dates are not allowed. Select today or a future date.')
       return
     }
     if (toDate < fromDate) {
@@ -1647,9 +1650,13 @@ function ApplyLeaveBody({
               <DatePicker
                 id="lv-from"
                 value={fromDate}
+                minDate={todayIso}
                 onChange={(iso) => {
                   setFromDate(iso)
-                  if (toDate && iso > toDate) setToDate(iso)
+                  setError(null)
+                  if (!toDate || iso > toDate) {
+                    setToDate(iso)
+                  }
                 }}
               />
             </Field>
@@ -1658,8 +1665,11 @@ function ApplyLeaveBody({
               <DatePicker
                 id="lv-to"
                 value={toDate}
-                minDate={fromDate}
-                onChange={setToDate}
+                minDate={fromDate || todayIso}
+                onChange={(iso) => {
+                  setToDate(iso)
+                  setError(null)
+                }}
               />
             </Field>
           </div>

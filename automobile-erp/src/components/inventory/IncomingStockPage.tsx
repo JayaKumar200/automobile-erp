@@ -1,10 +1,10 @@
 import { useMemo, useState, type FormEvent } from 'react'
 import {
   AlertCircle,
+  ArrowRightLeft,
   Check,
   CheckCircle2,
   PackageCheck,
-  Plus,
   RefreshCw,
   RotateCcw,
   Search,
@@ -28,7 +28,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
+import { Field, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import {
   Select,
@@ -49,28 +49,35 @@ import {
 } from '@/components/ui/table'
 import { Textarea } from '@/components/ui/textarea'
 import { useDebounce } from '@/hooks/use-debounce'
+import {
+  EMPTY_SERVER_LIST,
+  useServerFilteredList,
+} from '@/hooks/use-server-filtered-list'
+import { buildListQuery } from '@/lib/list-query'
 import type {
-  CreateStockRequestValues,
   IncomingStockStatus,
-  SparePartRecord,
   StockRequestRecord,
+  StockTransferRecord,
 } from '@/types/spare-parts'
 
 interface IncomingStockPageProps {
   requests: StockRequestRecord[]
-  parts: SparePartRecord[]
-  availableBranches: string[]
+  transfers?: StockTransferRecord[]
   operatorName: string
+  currentUserEmail?: string
   isLoading: boolean
   loadError: string | null
   globalSearchQuery?: string
   onRefresh: () => Promise<void>
-  onCreateRequest: (values: CreateStockRequestValues) => Promise<void>
+  onFilterIncoming: (query: string) => Promise<StockRequestRecord[]>
   onConfirmIncoming: (id: string, note?: string) => Promise<void>
   onCancelIncoming: (id: string, note?: string) => Promise<void>
+  onRespondTransfer?: (
+    id: string,
+    decision: 'Accepted' | 'Rejected',
+    note?: string,
+  ) => Promise<void>
 }
-
-const CUSTOM_PART_SENTINEL = '__custom_part__'
 
 function getIncomingBadgeVariant(status: IncomingStockStatus) {
   switch (status) {
@@ -85,16 +92,17 @@ function getIncomingBadgeVariant(status: IncomingStockStatus) {
 
 export function IncomingStockPage({
   requests,
-  parts,
-  availableBranches,
+  transfers = [],
   operatorName,
+  currentUserEmail = '',
   isLoading,
   loadError,
   globalSearchQuery = '',
   onRefresh,
-  onCreateRequest,
+  onFilterIncoming,
   onConfirmIncoming,
   onCancelIncoming,
+  onRespondTransfer,
 }: IncomingStockPageProps) {
   const [searchInput, setSearchInput] = useState('')
   const [incomingFilter, setIncomingFilter] = useState<
@@ -103,10 +111,13 @@ export function IncomingStockPage({
   const [currentPage, setCurrentPage] = useState(1)
   const [pageSize, setPageSize] = useState(10)
 
-  const [requestModalOpen, setRequestModalOpen] = useState(false)
   const [actionDialog, setActionDialog] = useState<{
     mode: 'confirm' | 'cancel'
     item: StockRequestRecord
+  } | null>(null)
+  const [transferActionDialog, setTransferActionDialog] = useState<{
+    decision: 'Accepted' | 'Rejected'
+    transfer: StockTransferRecord
   } | null>(null)
   const [actionNote, setActionNote] = useState('')
   const [actionSubmitting, setActionSubmitting] = useState(false)
@@ -116,6 +127,56 @@ export function IncomingStockPage({
   const debouncedSearch = useDebounce(searchInput, 250)
   const debouncedGlobal = useDebounce(globalSearchQuery, 250)
   const effectiveSearch = (debouncedSearch || debouncedGlobal).trim().toLowerCase()
+
+  const assignedTransfers = useMemo(() => {
+    const emailLower = currentUserEmail.trim().toLowerCase()
+    const nameLower = operatorName.trim().toLowerCase()
+    return transfers.filter((trf) => {
+      const targetEmail = (trf.targetManagerEmail || '').trim().toLowerCase()
+      const targetName = trf.targetManager.trim().toLowerCase()
+      if (emailLower && targetEmail) {
+        return targetEmail === emailLower
+      }
+      return targetName === nameLower
+    })
+  }, [transfers, currentUserEmail, operatorName])
+
+  const pendingTransfersCount = useMemo(
+    () =>
+      assignedTransfers.filter(
+        (t) => (t.managerDecision ?? 'Pending') === 'Pending',
+      ).length,
+    [assignedTransfers],
+  )
+
+  const handleRespondTransferSubmit = async (e: FormEvent) => {
+    e.preventDefault()
+    if (!transferActionDialog || !onRespondTransfer) return
+    setActionSubmitting(true)
+    setActionError(null)
+    try {
+      await onRespondTransfer(
+        transferActionDialog.transfer.id,
+        transferActionDialog.decision,
+        actionNote,
+      )
+      setToast(
+        transferActionDialog.decision === 'Accepted'
+          ? `Accepted ${transferActionDialog.transfer.quantity} × ${transferActionDialog.transfer.partName}. Super Admin notified.`
+          : `Rejected ${transferActionDialog.transfer.quantity} × ${transferActionDialog.transfer.partName}. Super Admin notified.`,
+      )
+      setTransferActionDialog(null)
+      setActionNote('')
+    } catch (err) {
+      setActionError(
+        err instanceof Error
+          ? err.message
+          : 'Failed to update stock transfer decision.',
+      )
+    } finally {
+      setActionSubmitting(false)
+    }
+  }
 
   // Approved or Transferred stock requests appear in Incoming Stock
   const incomingItems = useMemo(
@@ -131,25 +192,20 @@ export function IncomingStockPage({
     [requests],
   )
 
-  const filteredIncoming = useMemo(() => {
-    return incomingItems.filter((item) => {
-      const incomingState: IncomingStockStatus =
-        item.incomingStatus ?? 'Pending Confirmation'
-      const matchesStatus =
-        incomingFilter === 'All' || incomingState === incomingFilter
-
-      const code = item.requestCode || item.id
-      const matchesSearch =
-        !effectiveSearch ||
-        code.toLowerCase().includes(effectiveSearch) ||
-        item.partName.toLowerCase().includes(effectiveSearch) ||
-        item.barcode.toLowerCase().includes(effectiveSearch) ||
-        item.targetBranch.toLowerCase().includes(effectiveSearch) ||
-        item.requestedBy.toLowerCase().includes(effectiveSearch)
-
-      return matchesStatus && matchesSearch
-    })
-  }, [incomingItems, incomingFilter, effectiveSearch])
+  const filterQuery = buildListQuery({
+    search: effectiveSearch,
+    incomingStatus: incomingFilter,
+  })
+  const { items: filteredResults, error: filterError } =
+    useServerFilteredList(requests, filterQuery, onFilterIncoming)
+  const filteredRequests = filteredResults ?? EMPTY_SERVER_LIST
+  const filteredIncoming = useMemo(
+    () =>
+      filteredRequests.filter(
+        (request) => request.status === 'Approved' || request.status === 'Transferred',
+      ),
+    [filteredRequests],
+  )
 
   const totalPages = Math.max(1, Math.ceil(filteredIncoming.length / pageSize))
   const safePage = Math.min(currentPage, totalPages)
@@ -209,14 +265,19 @@ export function IncomingStockPage({
 
   return (
     <div className="flex flex-col gap-5">
+      {filterError && (
+        <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-2.5 text-sm text-rose-800">
+          {filterError}
+        </div>
+      )}
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-xl font-semibold tracking-tight text-foreground">
             Incoming Stock
           </h1>
           <p className="mt-0.5 text-sm text-muted-foreground">
-            Review Super Admin–approved stock allocations and confirm receipt or
-            cancel incoming shipments with live notifications.
+            Review Super Admin–approved stock requests and assigned stock transfers.
+            Accept or reject shipments — Super Admin is notified immediately.
           </p>
         </div>
 
@@ -232,15 +293,6 @@ export function IncomingStockPage({
               className={`size-4 ${isLoading ? 'animate-spin' : ''}`}
             />
             Sync
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            onClick={() => setRequestModalOpen(true)}
-            className="bg-[#175441] font-medium text-white hover:bg-[#114233]"
-          >
-            <Plus className="size-4" />
-            Request Stock
           </Button>
         </div>
       </div>
@@ -334,13 +386,150 @@ export function IncomingStockPage({
         </Card>
       </div>
 
+      {/* Transferred Stock Assigned to Inventory Manager (Accept / Reject) */}
+      <Card className="border-border/80">
+        <CardHeader className="px-4 pt-4 pb-3 sm:px-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <CardTitle className="flex items-center gap-2">
+                <ArrowRightLeft className="size-4 text-[#175441]" />
+                Transferred Stock Assigned to You ({assignedTransfers.length})
+              </CardTitle>
+              <CardDescription>
+                Stock dispatched to {operatorName} by Super Admin. Accept or
+                Reject each shipment — Super Admin is notified immediately.
+              </CardDescription>
+            </div>
+            {pendingTransfersCount > 0 && (
+              <Badge variant="warning">
+                {pendingTransfersCount} Pending Review
+              </Badge>
+            )}
+          </div>
+        </CardHeader>
+        <Separator />
+        <CardContent className="p-4 sm:p-5">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Spare Part &amp; Barcode</TableHead>
+                <TableHead>Quantity</TableHead>
+                <TableHead>Destination Branch</TableHead>
+                <TableHead>Dispatched</TableHead>
+                <TableHead>Status</TableHead>
+                <TableHead className="text-right">Action</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {assignedTransfers.length === 0 ? (
+                <TableRow>
+                  <TableCell
+                    colSpan={6}
+                    className="py-8 text-center text-sm text-muted-foreground"
+                  >
+                    No stock transfers assigned to {operatorName} yet.
+                  </TableCell>
+                </TableRow>
+              ) : (
+                assignedTransfers.map((trf) => {
+                  const decision = trf.managerDecision ?? 'Pending'
+                  return (
+                    <TableRow key={trf.id}>
+                      <TableCell>
+                        <div className="font-medium text-foreground">
+                          {trf.partName}
+                        </div>
+                        <div className="font-mono text-xs text-muted-foreground">
+                          {trf.barcode || trf.id}
+                        </div>
+                      </TableCell>
+                      <TableCell className="font-mono font-semibold tabular-nums text-foreground">
+                        {trf.quantity}
+                      </TableCell>
+                      <TableCell className="text-sm text-foreground">
+                        {trf.targetBranch}
+                      </TableCell>
+                      <TableCell className="text-xs text-muted-foreground">
+                        <div>{trf.transferredAt}</div>
+                        {trf.dispatchedBy && (
+                          <div>By {trf.dispatchedBy}</div>
+                        )}
+                      </TableCell>
+                      <TableCell>
+                        <Badge
+                          variant={
+                            decision === 'Accepted'
+                              ? 'success'
+                              : decision === 'Rejected'
+                                ? 'destructive'
+                                : 'warning'
+                          }
+                        >
+                          {decision === 'Pending'
+                            ? 'Pending Accept / Reject'
+                            : decision}
+                        </Badge>
+                      </TableCell>
+                      <TableCell className="whitespace-nowrap text-right">
+                        {decision === 'Pending' && onRespondTransfer ? (
+                          <div className="inline-flex items-center gap-1">
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              onClick={() => {
+                                setActionNote('')
+                                setTransferActionDialog({
+                                  decision: 'Accepted',
+                                  transfer: trf,
+                                })
+                              }}
+                              aria-label={`Accept transfer ${trf.partName}`}
+                              title="Accept Transfer"
+                              className="size-8 text-[#175441] hover:bg-[#175441]/10 hover:text-[#175441]"
+                            >
+                              <Check className="size-4" aria-hidden="true" />
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              onClick={() => {
+                                setActionNote('')
+                                setTransferActionDialog({
+                                  decision: 'Rejected',
+                                  transfer: trf,
+                                })
+                              }}
+                              aria-label={`Reject transfer ${trf.partName}`}
+                              title="Reject Transfer"
+                              className="size-8 text-rose-600 hover:bg-rose-50 hover:text-rose-700"
+                            >
+                              <X className="size-4" aria-hidden="true" />
+                            </Button>
+                          </div>
+                        ) : (
+                          <span className="text-xs text-muted-foreground">
+                            {trf.decisionNote || trf.decidedAt || decision}
+                          </span>
+                        )}
+                      </TableCell>
+                    </TableRow>
+                  )
+                })
+              )}
+            </TableBody>
+          </Table>
+        </CardContent>
+      </Card>
+
       {/* Approved Incoming Stock Table */}
       <Card className="border-border/80">
         <CardHeader className="px-4 pt-4 pb-3 sm:px-5">
-          <CardTitle>Approved Incoming Stock Queue</CardTitle>
+          <CardTitle>Approved Stock Requests Queue</CardTitle>
           <CardDescription>
-            Items approved or dispatched by Super Admin appear here for final
-            Confirm Stock or Cancel action.
+            Requests submitted in Spare Parts &amp; Inventory and approved by
+            Super Admin appear here to Accept or Reject.
           </CardDescription>
         </CardHeader>
         <Separator />
@@ -494,10 +683,11 @@ export function IncomingStockPage({
                           </TableCell>
                           <TableCell className="whitespace-nowrap text-right">
                             {canAct ? (
-                              <div className="flex items-center justify-end gap-1.5">
+                              <div className="flex items-center justify-end gap-1">
                                 <Button
                                   type="button"
-                                  size="sm"
+                                  variant="ghost"
+                                  size="icon"
                                   onClick={() => {
                                     setActionNote('')
                                     setActionDialog({
@@ -505,15 +695,16 @@ export function IncomingStockPage({
                                       item,
                                     })
                                   }}
-                                  className="h-8 bg-[#175441] px-2.5 text-xs text-white hover:bg-[#114233]"
+                                  aria-label={`Accept incoming request ${code}`}
+                                  title="Accept Stock"
+                                  className="size-8 text-[#175441] hover:bg-[#175441]/10 hover:text-[#175441]"
                                 >
-                                  <Check className="size-3.5" />
-                                  Confirm Stock
+                                  <Check className="size-4" aria-hidden="true" />
                                 </Button>
                                 <Button
                                   type="button"
-                                  size="sm"
-                                  variant="outline"
+                                  variant="ghost"
+                                  size="icon"
                                   onClick={() => {
                                     setActionNote('')
                                     setActionDialog({
@@ -521,10 +712,11 @@ export function IncomingStockPage({
                                       item,
                                     })
                                   }}
-                                  className="h-8 border-rose-200 px-2.5 text-xs text-rose-700 hover:bg-rose-50 hover:text-rose-800"
+                                  aria-label={`Reject incoming request ${code}`}
+                                  title="Reject Stock"
+                                  className="size-8 text-rose-600 hover:bg-rose-50 hover:text-rose-700"
                                 >
-                                  <X className="size-3.5" />
-                                  Cancel
+                                  <X className="size-4" aria-hidden="true" />
                                 </Button>
                               </div>
                             ) : (
@@ -557,22 +749,7 @@ export function IncomingStockPage({
         </CardContent>
       </Card>
 
-      {/* Request Stock Modal (for Inventory Manager) */}
-      <RequestStockModal
-        open={requestModalOpen}
-        onOpenChange={setRequestModalOpen}
-        parts={parts}
-        availableBranches={availableBranches}
-        operatorName={operatorName}
-        onSubmit={async (values) => {
-          await onCreateRequest(values)
-          setToast(
-            `Submitted stock request for ${values.requestedQty} × ${values.partName} to Super Admin. Notification sent.`,
-          )
-        }}
-      />
-
-      {/* Confirm / Cancel Incoming Stock Dialog */}
+      {/* Accept / Reject Approved Request Dialog */}
       <Dialog
         open={Boolean(actionDialog)}
         onOpenChange={(open) => {
@@ -586,8 +763,8 @@ export function IncomingStockPage({
           <DialogHeader>
             <DialogTitle>
               {actionDialog?.mode === 'confirm'
-                ? 'Confirm Incoming Stock Receipt'
-                : 'Cancel Incoming Stock'}
+                ? 'Accept Approved Incoming Stock'
+                : 'Reject Approved Incoming Stock'}
             </DialogTitle>
             <DialogDescription>
               {actionDialog &&
@@ -599,7 +776,7 @@ export function IncomingStockPage({
               <FieldLabel htmlFor="inc-action-note">
                 {actionDialog?.mode === 'confirm'
                   ? 'Receipt Remarks (Optional)'
-                  : 'Cancellation Reason (Optional)'}
+                  : 'Rejection Reason (Optional)'}
               </FieldLabel>
               <Textarea
                 id="inc-action-note"
@@ -636,252 +813,87 @@ export function IncomingStockPage({
               >
                 {actionSubmitting && <Spinner className="mr-1.5 size-4" />}
                 {actionDialog?.mode === 'confirm'
-                  ? 'Confirm Stock'
-                  : 'Cancel Stock'}
+                  ? 'Accept Stock'
+                  : 'Reject Stock'}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Accept / Reject Transferred Stock Dialog */}
+      <Dialog
+        open={Boolean(transferActionDialog)}
+        onOpenChange={(open) => {
+          if (!open) setTransferActionDialog(null)
+        }}
+      >
+        <DialogContent
+          className="max-w-md"
+          onOpenAutoFocus={(e) => e.preventDefault()}
+        >
+          <DialogHeader>
+            <DialogTitle>
+              {transferActionDialog?.decision === 'Accepted'
+                ? 'Accept Transferred Stock'
+                : 'Reject Transferred Stock'}
+            </DialogTitle>
+            <DialogDescription>
+              {transferActionDialog &&
+                `${transferActionDialog.transfer.quantity} × ${transferActionDialog.transfer.partName} → ${transferActionDialog.transfer.targetBranch}`}
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={handleRespondTransferSubmit} className="space-y-4">
+            <Field>
+              <FieldLabel htmlFor="trf-decision-note">
+                {transferActionDialog?.decision === 'Accepted'
+                  ? 'Receipt Note (Optional)'
+                  : 'Rejection Reason (Optional)'}
+              </FieldLabel>
+              <Textarea
+                id="trf-decision-note"
+                rows={3}
+                value={actionNote}
+                onChange={(e) => setActionNote(e.target.value)}
+                placeholder={
+                  transferActionDialog?.decision === 'Accepted'
+                    ? 'e.g. Stock received and verified at branch bin'
+                    : 'e.g. Quantity mismatch or damaged items'
+                }
+              />
+            </Field>
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setTransferActionDialog(null)}
+                disabled={actionSubmitting}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                disabled={actionSubmitting}
+                variant={
+                  transferActionDialog?.decision === 'Rejected'
+                    ? 'destructive'
+                    : 'default'
+                }
+                className={
+                  transferActionDialog?.decision === 'Accepted'
+                    ? 'bg-[#175441] text-white hover:bg-[#114233]'
+                    : ''
+                }
+              >
+                {actionSubmitting && <Spinner className="mr-1.5 size-4" />}
+                {transferActionDialog?.decision === 'Accepted'
+                  ? 'Confirm Accept'
+                  : 'Confirm Reject'}
               </Button>
             </DialogFooter>
           </form>
         </DialogContent>
       </Dialog>
     </div>
-  )
-}
-
-function RequestStockModal({
-  open,
-  onOpenChange,
-  parts,
-  availableBranches,
-  operatorName,
-  onSubmit,
-}: {
-  open: boolean
-  onOpenChange: (open: boolean) => void
-  parts: SparePartRecord[]
-  availableBranches: string[]
-  operatorName: string
-  onSubmit: (values: CreateStockRequestValues) => Promise<void>
-}) {
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent
-        className="max-w-lg"
-        onOpenAutoFocus={(e) => e.preventDefault()}
-      >
-        {open && (
-          <RequestStockBody
-            parts={parts}
-            availableBranches={availableBranches}
-            operatorName={operatorName}
-            onClose={() => onOpenChange(false)}
-            onSubmit={onSubmit}
-          />
-        )}
-      </DialogContent>
-    </Dialog>
-  )
-}
-
-function RequestStockBody({
-  parts,
-  availableBranches,
-  operatorName,
-  onClose,
-  onSubmit,
-}: {
-  parts: SparePartRecord[]
-  availableBranches: string[]
-  operatorName: string
-  onClose: () => void
-  onSubmit: (values: CreateStockRequestValues) => Promise<void>
-}) {
-  const [partId, setPartId] = useState(
-    parts[0]?.id ?? CUSTOM_PART_SENTINEL,
-  )
-  const [partName, setPartName] = useState(parts[0]?.name ?? '')
-  const [barcode, setBarcode] = useState(parts[0]?.barcode ?? '')
-  const [requestedQty, setRequestedQty] = useState('1')
-  const [targetBranch, setTargetBranch] = useState(availableBranches[0] ?? '')
-  const [priority, setPriority] = useState<'Urgent' | 'Standard'>('Standard')
-  const [reason, setReason] = useState('')
-  const [error, setError] = useState<string | null>(null)
-  const [saving, setSaving] = useState(false)
-
-  const handleSelectPart = (val: string) => {
-    setPartId(val)
-    if (val === CUSTOM_PART_SENTINEL) {
-      setPartName('')
-      setBarcode('')
-      return
-    }
-    const found = parts.find((p) => p.id === val)
-    if (found) {
-      setPartName(found.name)
-      setBarcode(found.barcode)
-    }
-  }
-
-  const handleSubmit = async (e: FormEvent) => {
-    e.preventDefault()
-    if (!partName.trim()) {
-      setError('Spare part name is required.')
-      return
-    }
-    if (!targetBranch.trim()) {
-      setError('Target branch is required.')
-      return
-    }
-    if ((Number(requestedQty) || 0) < 1) {
-      setError('Quantity must be at least 1.')
-      return
-    }
-
-    setSaving(true)
-    setError(null)
-    try {
-      await onSubmit({
-        partId: partId === CUSTOM_PART_SENTINEL ? '' : partId,
-        partName: partName.trim(),
-        barcode: barcode.trim(),
-        requestedQty,
-        targetBranch: targetBranch.trim(),
-        priority,
-        reason: reason.trim(),
-        requestedBy: operatorName,
-      })
-      onClose()
-    } catch (err) {
-      setError(
-        err instanceof Error ? err.message : 'Unable to submit stock request.',
-      )
-    } finally {
-      setSaving(false)
-    }
-  }
-
-  return (
-    <>
-      <DialogHeader>
-        <DialogTitle>Raise Stock Request</DialogTitle>
-        <DialogDescription>
-          Submit a spare part request to Super Admin. Once approved, it appears
-          in Incoming Stock for confirmation.
-        </DialogDescription>
-      </DialogHeader>
-      <form onSubmit={handleSubmit} noValidate>
-        <FieldGroup>
-          {error && <FieldError>{error}</FieldError>}
-          {parts.length > 0 && (
-            <Field>
-              <FieldLabel htmlFor="req-part-select">
-                Select Catalog Part
-              </FieldLabel>
-              <Select value={partId} onValueChange={handleSelectPart}>
-                <SelectTrigger id="req-part-select">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {parts.map((p) => (
-                    <SelectItem key={p.id} value={p.id}>
-                      {p.name} ({p.availableCount} in stock)
-                    </SelectItem>
-                  ))}
-                  <SelectItem value={CUSTOM_PART_SENTINEL}>
-                    + Custom / Unlisted Part
-                  </SelectItem>
-                </SelectContent>
-              </Select>
-            </Field>
-          )}
-
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <Field>
-              <FieldLabel htmlFor="req-part-name">Part Name *</FieldLabel>
-              <Input
-                id="req-part-name"
-                value={partName}
-                onChange={(e) => {
-                  setPartName(e.target.value)
-                  setError(null)
-                }}
-                placeholder="e.g. Bosch Oil Filter"
-              />
-            </Field>
-            <Field>
-              <FieldLabel htmlFor="req-barcode">Barcode / SKU</FieldLabel>
-              <Input
-                id="req-barcode"
-                value={barcode}
-                onChange={(e) => setBarcode(e.target.value)}
-                placeholder="Barcode or SKU"
-                className="font-mono"
-              />
-            </Field>
-          </div>
-
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-            <Field>
-              <FieldLabel htmlFor="req-qty">Quantity *</FieldLabel>
-              <Input
-                id="req-qty"
-                type="number"
-                min={1}
-                value={requestedQty}
-                onChange={(e) => setRequestedQty(e.target.value)}
-              />
-            </Field>
-            <Field>
-              <FieldLabel htmlFor="req-priority">Priority</FieldLabel>
-              <Select
-                value={priority}
-                onValueChange={(v) => setPriority(v as 'Urgent' | 'Standard')}
-              >
-                <SelectTrigger id="req-priority">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="Standard">Standard</SelectItem>
-                  <SelectItem value="Urgent">Urgent</SelectItem>
-                </SelectContent>
-              </Select>
-            </Field>
-            <Field>
-              <FieldLabel htmlFor="req-branch">Branch *</FieldLabel>
-              <Input
-                id="req-branch"
-                value={targetBranch}
-                onChange={(e) => setTargetBranch(e.target.value)}
-                placeholder="Target branch"
-              />
-            </Field>
-          </div>
-
-          <Field>
-            <FieldLabel htmlFor="req-reason">Request Reason / Notes</FieldLabel>
-            <Textarea
-              id="req-reason"
-              rows={2}
-              value={reason}
-              onChange={(e) => setReason(e.target.value)}
-              placeholder="e.g. Bay replenishment or urgent vehicle job requirement"
-            />
-          </Field>
-
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={onClose}>
-              Cancel
-            </Button>
-            <Button
-              type="submit"
-              disabled={saving}
-              className="bg-[#175441] text-white hover:bg-[#114233]"
-            >
-              {saving && <Spinner className="mr-1.5 size-4" />}
-              Submit Request
-            </Button>
-          </DialogFooter>
-        </FieldGroup>
-      </form>
-    </>
   )
 }

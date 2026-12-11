@@ -25,18 +25,28 @@ import {
 } from '@/components/ui/table'
 import { ERP_MODULE_OPTIONS } from '@/data/users-data'
 import { useDebounce } from '@/hooks/use-debounce'
+import {
+  EMPTY_SERVER_LIST,
+  useServerFilteredList,
+} from '@/hooks/use-server-filtered-list'
+import { buildListQuery } from '@/lib/list-query'
 import type { RoleFormValues, RoleRecord } from '@/types/users'
 
 interface RoleManagementPageProps {
   roles: RoleRecord[]
   globalSearchQuery?: string
-  onSaveRole: (values: RoleFormValues, existingId?: string) => void
-  onDeleteRole: (roleId: string) => void
+  onFilterRoles: (query: string) => Promise<RoleRecord[]>
+  onSaveRole: (
+    values: RoleFormValues,
+    existingId?: string,
+  ) => void | Promise<void>
+  onDeleteRole: (roleId: string) => void | Promise<void>
 }
 
 export function RoleManagementPage({
   roles,
   globalSearchQuery = '',
+  onFilterRoles,
   onSaveRole,
   onDeleteRole,
 }: RoleManagementPageProps) {
@@ -57,15 +67,13 @@ export function RoleManagementPage({
     return Object.fromEntries(ERP_MODULE_OPTIONS.map((m) => [m.id, m.label]))
   }, [])
 
-  const filteredRoles = useMemo(() => {
-    if (!effectiveSearch) return roles
-    return roles.filter(
-      (r) =>
-        r.name.toLowerCase().includes(effectiveSearch) ||
-        r.id.toLowerCase().includes(effectiveSearch) ||
-        r.description.toLowerCase().includes(effectiveSearch),
-    )
-  }, [roles, effectiveSearch])
+  const filterQuery = buildListQuery({ search: effectiveSearch })
+  const { items: filteredResults, error: filterError } = useServerFilteredList(
+    roles,
+    filterQuery,
+    onFilterRoles,
+  )
+  const filteredRoles = filteredResults ?? EMPTY_SERVER_LIST
 
   const totalPages = Math.max(1, Math.ceil(filteredRoles.length / pageSize))
   const safePage = Math.min(currentPage, totalPages)
@@ -77,6 +85,11 @@ export function RoleManagementPage({
 
   return (
     <div className="flex flex-col gap-5">
+    {filterError && (
+      <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-2.5 text-sm text-rose-800">
+        {filterError}
+      </div>
+    )}
       <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
         <div>
           <div className="flex items-center gap-2">
@@ -293,8 +306,8 @@ export function RoleManagementPage({
         onOpenChange={setFormOpen}
         initialRole={editingRole}
         existingRoleNames={roles.map((r) => r.name)}
-        onSubmitRole={(values, existingId) => {
-          onSaveRole(values, existingId)
+        onSubmitRole={async (values, existingId) => {
+          await onSaveRole(values, existingId)
           setToast(
             existingId
               ? `Updated permissions for ${values.name}.`
@@ -317,9 +330,9 @@ export function RoleManagementPage({
         confirmLabel="Delete Role"
         variant="destructive"
         icon="delete"
-        onConfirm={() => {
+        onConfirm={async () => {
           if (!deleteTarget) return
-          onDeleteRole(deleteTarget.id)
+          await onDeleteRole(deleteTarget.id)
           setToast(`Removed custom role ${deleteTarget.name}.`)
         }}
       />

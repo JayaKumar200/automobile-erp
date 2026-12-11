@@ -1,4 +1,6 @@
 import { getStoredAuthSession } from '@/lib/auth-api'
+import { withListQuery } from '@/lib/list-query'
+import { API_BASE_URL } from '@/lib/utils'
 import type {
   AttendanceRecordItem,
   CreateLeaveValues,
@@ -6,10 +8,6 @@ import type {
   MarkAttendanceValues,
   UserAttendanceSummary,
 } from '@/types/attendance'
-
-const API_BASE_URL = (
-  import.meta.env.VITE_API_BASE_URL || 'http://localhost:3000'
-).replace(/\/+$/, '')
 
 interface ApiResponse<T> {
   success: boolean
@@ -62,17 +60,20 @@ async function requestAttendance<T>(
 export async function fetchAttendanceOverviewApi(
   month?: string,
   token?: string,
+  query?: string,
 ): Promise<{
   records: AttendanceRecordItem[]
   leaves: LeaveRequestItem[]
   userSummaries: UserAttendanceSummary[]
 }> {
-  const qs = month ? `?month=${encodeURIComponent(month)}` : ''
+  const params = new URLSearchParams(query)
+  if (month) params.set('month', month)
+  const qs = params.toString()
   return requestAttendance<{
     records: AttendanceRecordItem[]
     leaves: LeaveRequestItem[]
     userSummaries: UserAttendanceSummary[]
-  }>(`/api/attendance${qs}`, { method: 'GET' }, token)
+  }>(withListQuery('/api/attendance', qs), { method: 'GET' }, token)
 }
 
 export async function markAttendanceApi(

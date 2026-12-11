@@ -109,7 +109,21 @@ async function logout(req, res) {
   }
 }
 
+async function me(req, res) {
+  try {
+    const user = await User.findById(req.user?.userId).lean();
+    if (!user) {
+      return authView.sendError(res, 404, 'Authenticated user not found.');
+    }
+    return authView.sendMeSuccess(res, user);
+  } catch (error) {
+    console.error('Get current user error:', error);
+    return authView.sendError(res, 500, 'Failed to fetch current user.');
+  }
+}
+
 module.exports = {
   login,
   logout,
+  me,
 };

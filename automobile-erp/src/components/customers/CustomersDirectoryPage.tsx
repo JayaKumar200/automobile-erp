@@ -51,6 +51,8 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { useDebounce } from '@/hooks/use-debounce'
+import { useServerFilteredList } from '@/hooks/use-server-filtered-list'
+import { buildListQuery } from '@/lib/list-query'
 import type {
   CustomerFormValues,
   CustomerGender,
@@ -77,13 +79,29 @@ interface UnifiedCustomerEntry {
   invoices: InvoiceRecord[]
 }
 
+interface CustomerDirectoryRecords {
+  crmLeads: CustomerRecord[]
+  crmLookup: CustomerRecord[]
+  vehicles: VehicleRecord[]
+  vehicleSales: VehicleSaleItem[]
+}
+
+const EMPTY_CUSTOMER_DIRECTORY_RECORDS: CustomerDirectoryRecords = {
+  crmLeads: [],
+  crmLookup: [],
+  vehicles: [],
+  vehicleSales: [],
+}
+
 interface CustomersDirectoryPageProps {
   crmLeads: CustomerRecord[]
   vehicles: VehicleRecord[]
   vehicleSales: VehicleSaleItem[]
   invoices: InvoiceRecord[]
   globalSearchQuery?: string
+  onFilterDirectory: (query: string) => Promise<CustomerDirectoryRecords>
   onCustomersChange?: React.Dispatch<React.SetStateAction<CustomerRecord[]>>
+  onCreateCustomer?: (values: CustomerFormValues) => Promise<CustomerRecord>
 }
 
 function normalizePhone(val: string): string {
@@ -113,7 +131,9 @@ export function CustomersDirectoryPage({
   vehicleSales,
   invoices,
   globalSearchQuery = '',
+  onFilterDirectory,
   onCustomersChange,
+  onCreateCustomer,
 }: CustomersDirectoryPageProps) {
   const [searchInput, setSearchInput] = useState('')
   const [sourceFilter, setSourceFilter] = useState<'All' | CustomerSourceTag>(
@@ -128,9 +148,26 @@ export function CustomersDirectoryPage({
   const debouncedSearch = useDebounce(searchInput, 250)
   const debouncedGlobal = useDebounce(globalSearchQuery, 250)
   const effectiveSearch = (debouncedSearch || debouncedGlobal).trim().toLowerCase()
+  const filterQuery = buildListQuery({
+    search: effectiveSearch,
+    source: sourceFilter,
+  })
+  const sourceRecords = useMemo(
+    () => ({ crmLeads, crmLookup: crmLeads, vehicles, vehicleSales }),
+    [crmLeads, vehicles, vehicleSales],
+  )
+  const { items: directoryResults, error: filterError } =
+    useServerFilteredList(sourceRecords, filterQuery, onFilterDirectory)
+  const directoryRecords = directoryResults ?? EMPTY_CUSTOMER_DIRECTORY_RECORDS
 
   const unifiedCustomers = useMemo<UnifiedCustomerEntry[]>(() => {
     const map = new Map<string, UnifiedCustomerEntry>()
+    const {
+      crmLeads: filteredCrmLeads,
+      crmLookup,
+      vehicles: filteredVehicles,
+      vehicleSales: filteredVehicleSales,
+    } = directoryRecords
 
     const findMatchingCrm = (
       name: string,
@@ -138,17 +175,17 @@ export function CustomersDirectoryPage({
       crmId?: string,
     ): CustomerRecord | undefined => {
       if (crmId) {
-        const byId = crmLeads.find((c) => c.id === crmId)
+        const byId = crmLookup.find((c) => c.id === crmId)
         if (byId) return byId
       }
       const digits = normalizePhone(phone)
       if (digits) {
-        const byPhone = crmLeads.find(
+        const byPhone = crmLookup.find(
           (c) => normalizePhone(c.mobile) === digits,
         )
         if (byPhone) return byPhone
       }
-      return crmLeads.find(
+      return crmLookup.find(
         (c) => c.name.trim().toLowerCase() === name.trim().toLowerCase(),
       )
     }
@@ -200,7 +237,7 @@ export function CustomersDirectoryPage({
     }
 
     // 1. Add customers from Vehicle Management
-    for (const v of vehicles) {
+    for (const v of filteredVehicles) {
       const crmMatch = findMatchingCrm(v.ownerName, v.ownerPhone)
       const entry = ensureEntry(v.ownerName, v.ownerPhone, '', '', crmMatch)
       if (!entry) continue
@@ -211,7 +248,7 @@ export function CustomersDirectoryPage({
     }
 
     // 2. Add customers from Vehicle Sales
-    for (const sale of vehicleSales) {
+    for (const sale of filteredVehicleSales) {
       if (sale.saleStage === 'Cancelled') continue
       const crmMatch = findMatchingCrm(
         sale.customerName,
@@ -233,7 +270,8 @@ export function CustomersDirectoryPage({
     }
 
     // 3. Add Converted CRM Leads
-    for (const lead of crmLeads) {
+    for (const lead of filteredCrmLeads) {
+      if (sourceFilter !== 'All' && sourceFilter !== 'Converted Lead') continue
       if (lead.leadStatus !== 'Converted') continue
       const entry = ensureEntry(lead.name, lead.mobile, lead.email, lead.city, lead)
       if (!entry) continue
@@ -252,34 +290,9 @@ export function CustomersDirectoryPage({
     }
 
     return Array.from(map.values()).sort((a, b) => a.name.localeCompare(b.name))
-  }, [crmLeads, vehicles, vehicleSales, invoices])
+  }, [directoryRecords, invoices, sourceFilter])
 
-  const filteredCustomers = useMemo(() => {
-    return unifiedCustomers.filter((cust) => {
-      const matchesSource =
-        sourceFilter === 'All' || cust.sources.includes(sourceFilter)
-
-      const matchesSearch =
-        !effectiveSearch ||
-        cust.name.toLowerCase().includes(effectiveSearch) ||
-        cust.phone.includes(effectiveSearch) ||
-        cust.email.toLowerCase().includes(effectiveSearch) ||
-        cust.city.toLowerCase().includes(effectiveSearch) ||
-        cust.vehicles.some(
-          (v) =>
-            v.regNo.toLowerCase().includes(effectiveSearch) ||
-            v.model.toLowerCase().includes(effectiveSearch),
-        ) ||
-        cust.sales.some(
-          (s) =>
-            s.dealNumber.toLowerCase().includes(effectiveSearch) ||
-            s.vehicleMake.toLowerCase().includes(effectiveSearch) ||
-            s.vehicleModel.toLowerCase().includes(effectiveSearch),
-        )
-
-      return matchesSource && matchesSearch
-    })
-  }, [unifiedCustomers, sourceFilter, effectiveSearch])
+  const filteredCustomers = unifiedCustomers
 
   const totalPages = Math.max(1, Math.ceil(filteredCustomers.length / pageSize))
   const safePage = Math.min(currentPage, totalPages)
@@ -294,23 +307,82 @@ export function CustomersDirectoryPage({
   )
 
   const stats = useMemo(() => {
-    return {
-      total: unifiedCustomers.length,
-      fromVehicles: unifiedCustomers.filter((c) =>
-        c.sources.includes('Vehicle Management'),
-      ).length,
-      fromSales: unifiedCustomers.filter((c) =>
-        c.sources.includes('Vehicle Sales'),
-      ).length,
-      fromConverted: unifiedCustomers.filter((c) =>
-        c.sources.includes('Converted Lead'),
-      ).length,
+    const vehicleCustomers = new Set<string>()
+    const saleCustomers = new Set<string>()
+    const convertedCustomers = new Set<string>()
+    const findMatchingCrm = (name: string, phone: string, crmId?: string) => {
+      if (crmId) {
+        const byId = crmLeads.find((customer) => customer.id === crmId)
+        if (byId) return byId
+      }
+      const digits = normalizePhone(phone)
+      if (digits) {
+        const byPhone = crmLeads.find(
+          (customer) => normalizePhone(customer.mobile) === digits,
+        )
+        if (byPhone) return byPhone
+      }
+      return crmLeads.find(
+        (customer) =>
+          customer.name.trim().toLowerCase() === name.trim().toLowerCase(),
+      )
     }
-  }, [unifiedCustomers])
+    for (const vehicle of vehicles) {
+      if (vehicle.ownerName.trim()) {
+        const crmMatch = findMatchingCrm(vehicle.ownerName, vehicle.ownerPhone)
+        vehicleCustomers.add(
+          makeCustomerKey(
+            vehicle.ownerName,
+            vehicle.ownerPhone || crmMatch?.mobile || '',
+          ),
+        )
+      }
+    }
+    for (const sale of vehicleSales) {
+      if (sale.saleStage !== 'Cancelled' && sale.customerName.trim()) {
+        const crmMatch = findMatchingCrm(
+          sale.customerName,
+          sale.customerPhone,
+          sale.customerId,
+        )
+        saleCustomers.add(
+          makeCustomerKey(
+            sale.customerName,
+            sale.customerPhone || crmMatch?.mobile || '',
+          ),
+        )
+      }
+    }
+    for (const lead of crmLeads) {
+      if (lead.leadStatus === 'Converted' && lead.name.trim()) {
+        convertedCustomers.add(makeCustomerKey(lead.name, lead.mobile))
+      }
+    }
+    const allCustomers = new Set([
+      ...vehicleCustomers,
+      ...saleCustomers,
+      ...convertedCustomers,
+    ])
+    return {
+      total: allCustomers.size,
+      fromVehicles: vehicleCustomers.size,
+      fromSales: saleCustomers.size,
+      fromConverted: convertedCustomers.size,
+    }
+  }, [crmLeads, vehicles, vehicleSales])
 
   const hasFilters = Boolean(searchInput) || sourceFilter !== 'All'
 
-  const handleSubmitCustomer = (values: CustomerFormValues) => {
+  const handleSubmitCustomer = async (values: CustomerFormValues) => {
+    if (onCreateCustomer) {
+      const created = await onCreateCustomer({
+        ...values,
+        leadStatus: 'Converted',
+      })
+      setCurrentPage(1)
+      setToastMessage(`Added new customer ${created.name}.`)
+      return
+    }
     if (!onCustomersChange) return
     const nextNum =
       crmLeads.reduce((max, item) => {
@@ -332,6 +404,11 @@ export function CustomersDirectoryPage({
 
   return (
     <div className="flex flex-col gap-5">
+      {filterError && (
+        <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-2.5 text-sm text-rose-800">
+          {filterError}
+        </div>
+      )}
       <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
         <div>
           <h1 className="text-xl font-semibold tracking-tight text-foreground">
@@ -343,7 +420,7 @@ export function CustomersDirectoryPage({
           </p>
         </div>
 
-        {onCustomersChange && (
+        {(onCreateCustomer || onCustomersChange) && (
           <Button
             type="button"
             onClick={() => setFormOpen(true)}

@@ -36,6 +36,11 @@ import { Separator } from '@/components/ui/separator'
 import { Spinner } from '@/components/ui/spinner'
 import { useDebounce } from '@/hooks/use-debounce'
 import {
+  EMPTY_SERVER_LIST,
+  useServerFilteredList,
+} from '@/hooks/use-server-filtered-list'
+import { buildListQuery } from '@/lib/list-query'
+import {
   NOTIFICATION_CATEGORIES,
   type ErpNotificationItem,
   type NotificationCategory,
@@ -49,6 +54,7 @@ interface NotificationsPageProps {
   socketConnected: boolean
   globalSearchQuery?: string
   onRefresh: () => Promise<void>
+  onFilterNotifications: (query: string) => Promise<ErpNotificationItem[]>
   onMarkRead: (id: string) => Promise<void>
   onMarkAllRead: () => Promise<void>
   onDelete: (id: string) => Promise<void>
@@ -88,6 +94,7 @@ export function NotificationsPage({
   socketConnected,
   globalSearchQuery = '',
   onRefresh,
+  onFilterNotifications,
   onMarkRead,
   onMarkAllRead,
   onDelete,
@@ -123,27 +130,17 @@ export function NotificationsPage({
     [notifications],
   )
 
-  const filtered = useMemo(() => {
-    return notifications.filter((item) => {
-      const matchesRead =
-        readFilter === 'all' ||
-        (readFilter === 'unread' && !item.isRead) ||
-        (readFilter === 'read' && item.isRead)
-
-      const matchesCategory =
-        categoryFilter === 'All' || item.category === categoryFilter
-
-      const matchesSearch =
-        !effectiveSearch ||
-        item.title.toLowerCase().includes(effectiveSearch) ||
-        item.message.toLowerCase().includes(effectiveSearch) ||
-        item.category.toLowerCase().includes(effectiveSearch) ||
-        item.referenceId.toLowerCase().includes(effectiveSearch) ||
-        item.actorName.toLowerCase().includes(effectiveSearch)
-
-      return matchesRead && matchesCategory && matchesSearch
-    })
-  }, [notifications, readFilter, categoryFilter, effectiveSearch])
+  const filterQuery = buildListQuery({
+    search: effectiveSearch,
+    read: readFilter,
+    category: categoryFilter,
+  })
+  const { items: filteredResults, error: filterError } = useServerFilteredList(
+    notifications,
+    filterQuery,
+    onFilterNotifications,
+  )
+  const filtered = filteredResults ?? EMPTY_SERVER_LIST
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize))
   const safePage = Math.min(currentPage, totalPages)
@@ -157,6 +154,11 @@ export function NotificationsPage({
 
   return (
     <div className="flex flex-col gap-5">
+      {filterError && (
+        <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-2.5 text-sm text-rose-800">
+          {filterError}
+        </div>
+      )}
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <div className="flex flex-wrap items-center gap-2.5">

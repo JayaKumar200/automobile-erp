@@ -48,6 +48,11 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { useDebounce } from '@/hooks/use-debounce'
+import {
+  EMPTY_SERVER_LIST,
+  useServerFilteredList,
+} from '@/hooks/use-server-filtered-list'
+import { buildListQuery } from '@/lib/list-query'
 import { fetchNextDealNumberApi } from '@/lib/vehicle-sales-api'
 import type { CustomerRecord } from '@/types/crm'
 import type { ErpUserRecord } from '@/types/users'
@@ -71,6 +76,7 @@ interface VehicleSalesPageProps {
   authToken?: string
   globalSearchQuery?: string
   onRefresh: () => Promise<void>
+  onFilterSales: (query: string) => Promise<VehicleSaleItem[]>
   onCreateSale: (values: VehicleSaleFormValues) => Promise<VehicleSaleItem>
   onUpdateSale: (
     id: string,
@@ -104,6 +110,7 @@ export function VehicleSalesPage({
   authToken,
   globalSearchQuery = '',
   onRefresh,
+  onFilterSales,
   onCreateSale,
   onUpdateSale,
   onUpdateStage,
@@ -143,24 +150,17 @@ export function VehicleSalesPage({
     return Array.from(set)
   }, [erpUsers, defaultExecutiveName])
 
-  const filteredSales = useMemo(() => {
-    return sales.filter((s) => {
-      const matchesQuery =
-        !effectiveSearch ||
-        s.dealNumber.toLowerCase().includes(effectiveSearch) ||
-        s.customerName.toLowerCase().includes(effectiveSearch) ||
-        s.customerPhone.includes(effectiveSearch) ||
-        s.vehicleMake.toLowerCase().includes(effectiveSearch) ||
-        s.vehicleModel.toLowerCase().includes(effectiveSearch) ||
-        s.vin.toLowerCase().includes(effectiveSearch)
-
-      const matchesStage = stageFilter === 'All' || s.saleStage === stageFilter
-      const matchesFinance =
-        financeFilter === 'All' || s.financeType === financeFilter
-
-      return matchesQuery && matchesStage && matchesFinance
-    })
-  }, [sales, effectiveSearch, stageFilter, financeFilter])
+  const filterQuery = buildListQuery({
+    search: effectiveSearch,
+    saleStage: stageFilter,
+    financeType: financeFilter,
+  })
+  const { items: filteredResults, error: filterError } = useServerFilteredList(
+    sales,
+    filterQuery,
+    onFilterSales,
+  )
+  const filteredSales = filteredResults ?? EMPTY_SERVER_LIST
 
   const totalPages = Math.max(1, Math.ceil(filteredSales.length / pageSize))
   const safePage = Math.min(currentPage, totalPages)
@@ -304,6 +304,11 @@ export function VehicleSalesPage({
 
   return (
     <div className="flex flex-col gap-5">
+      {filterError && (
+        <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-2.5 text-sm text-rose-800">
+          {filterError}
+        </div>
+      )}
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-xl font-semibold tracking-tight text-foreground">

@@ -23,7 +23,7 @@ import type {
 interface AddVehicleModalProps {
   open: boolean
   onOpenChange: (open: boolean) => void
-  onAddVehicle: (values: VehicleFormValues) => void
+  onAddVehicle: (values: VehicleFormValues) => void | Promise<void>
 }
 
 type VehicleErrors = Partial<Record<keyof VehicleFormValues, string>>
@@ -37,6 +37,12 @@ const EMPTY_VEHICLE: VehicleFormValues = {
   engineSpec: '',
   ownerName: '',
   ownerPhone: '',
+  ownerEmail: '',
+  billingAddress: '',
+  billingCity: '',
+  billingCountry: '',
+  billingPincode: '',
+  customerGstin: '',
   vin: '',
   engineNumber: '',
   odometerKm: '',
@@ -66,6 +72,12 @@ function validateVehicleForm(values: VehicleFormValues): VehicleErrors {
   const phoneDigits = values.ownerPhone.replace(/\D/g, '')
   if (!/^\d{10}$/.test(phoneDigits)) {
     errors.ownerPhone = 'Enter a valid 10-digit owner mobile number.'
+  }
+  if (
+    values.ownerEmail.trim() &&
+    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(values.ownerEmail.trim())
+  ) {
+    errors.ownerEmail = 'Enter a valid owner email address.'
   }
   if (!values.vin.trim() || values.vin.trim().length < 10) {
     errors.vin = 'Enter Chassis / VIN (at least 10 characters).'
@@ -111,7 +123,7 @@ function AddVehicleBody({
   onAddVehicle,
 }: {
   onClose: () => void
-  onAddVehicle: (values: VehicleFormValues) => void
+  onAddVehicle: (values: VehicleFormValues) => void | Promise<void>
 }) {
   const [values, setValues] = useState<VehicleFormValues>({ ...EMPTY_VEHICLE })
   const [errors, setErrors] = useState<VehicleErrors>({})
@@ -153,16 +165,15 @@ function AddVehicleBody({
     reader.readAsDataURL(file)
   }
 
-  const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     const nextErrors = validateVehicleForm(values)
     setErrors(nextErrors)
     if (Object.keys(nextErrors).length > 0) return
 
     setIsSaving(true)
-    window.setTimeout(() => {
-      setIsSaving(false)
-      onAddVehicle({
+    try {
+      await onAddVehicle({
         ...values,
         regNo: values.regNo.trim().toUpperCase(),
         model: values.model.trim(),
@@ -174,7 +185,14 @@ function AddVehicleBody({
         insuranceProvider: values.insuranceProvider.trim(),
       })
       onClose()
-    }, 350)
+    } catch (err) {
+      setErrors({
+        regNo:
+          err instanceof Error ? err.message : 'Failed to register vehicle.',
+      })
+    } finally {
+      setIsSaving(false)
+    }
   }
 
   return (
@@ -194,7 +212,7 @@ function AddVehicleBody({
         </div>
       </DialogHeader>
 
-      <form onSubmit={handleSubmit} noValidate className="space-y-4">
+      <form onSubmit={(e) => void handleSubmit(e)} noValidate className="space-y-4">
         {/* Vehicle Image Upload */}
         <div className="space-y-2">
           <Label htmlFor="veh-image">Upload Vehicle Image</Label>
@@ -447,6 +465,20 @@ function AddVehicleBody({
           </div>
 
           <div className="space-y-1.5">
+            <Label htmlFor="veh-owner-email">Owner Email</Label>
+            <Input
+              id="veh-owner-email"
+              type="email"
+              placeholder="owner@example.com"
+              value={values.ownerEmail}
+              onChange={(e) => updateField('ownerEmail', e.target.value)}
+              aria-invalid={Boolean(errors.ownerEmail)}
+              disabled={isSaving}
+            />
+            {errors.ownerEmail && <FieldError message={errors.ownerEmail} />}
+          </div>
+
+          <div className="space-y-1.5">
             <Label htmlFor="veh-ins-provider">
               Insurance Provider <span className="text-destructive">*</span>
             </Label>
@@ -493,6 +525,72 @@ function AddVehicleBody({
             </div>
           </div>
         </div>
+
+        <section className="space-y-3 rounded-lg border border-border/80 bg-muted/25 p-4">
+          <div>
+            <h3 className="text-sm font-semibold text-foreground">
+              Billing Address
+            </h3>
+            <p className="text-xs text-muted-foreground">
+              Optional owner billing details for invoices and records.
+            </p>
+          </div>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="space-y-1.5 sm:col-span-2">
+              <Label htmlFor="veh-billing-address">Address</Label>
+              <Input
+                id="veh-billing-address"
+                placeholder="Street address"
+                value={values.billingAddress}
+                onChange={(e) => updateField('billingAddress', e.target.value)}
+                disabled={isSaving}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="veh-billing-city">City</Label>
+              <Input
+                id="veh-billing-city"
+                placeholder="City"
+                value={values.billingCity}
+                onChange={(e) => updateField('billingCity', e.target.value)}
+                disabled={isSaving}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="veh-billing-country">Country</Label>
+              <Input
+                id="veh-billing-country"
+                placeholder="Country"
+                value={values.billingCountry}
+                onChange={(e) => updateField('billingCountry', e.target.value)}
+                disabled={isSaving}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="veh-billing-pincode">Postal Code</Label>
+              <Input
+                id="veh-billing-pincode"
+                placeholder="Postal code"
+                value={values.billingPincode}
+                onChange={(e) => updateField('billingPincode', e.target.value)}
+                disabled={isSaving}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="veh-customer-gstin">GSTIN</Label>
+              <Input
+                id="veh-customer-gstin"
+                placeholder="GST registration number"
+                value={values.customerGstin}
+                onChange={(e) =>
+                  updateField('customerGstin', e.target.value.toUpperCase())
+                }
+                disabled={isSaving}
+                className="uppercase"
+              />
+            </div>
+          </div>
+        </section>
 
         <label className="flex cursor-pointer items-center justify-between rounded-lg border border-border bg-card px-4 py-3">
           <div className="flex items-center gap-2.5">

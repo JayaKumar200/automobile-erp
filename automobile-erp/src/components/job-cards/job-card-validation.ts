@@ -6,6 +6,7 @@ export type JobCardFieldKey =
   | 'promisedDeliveryDate'
   | 'customerName'
   | 'customerPhone'
+  | 'customerEmail'
   | 'branchName'
   | 'vehicleRegNo'
   | 'vehicleModel'
@@ -67,6 +68,13 @@ export function validateJobCardField(
       }
       return undefined
     }
+
+    case 'customerEmail':
+      if (!trimmed) return undefined
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
+        return 'Enter a valid owner email address.'
+      }
+      return undefined
 
     case 'branchName':
       if (!trimmed) return 'Service center / branch is required.'
@@ -140,6 +148,7 @@ export function validateJobCardForm(
     { key: 'promisedDeliveryDate', value: values.promisedDeliveryDate },
     { key: 'customerName', value: values.customerName },
     { key: 'customerPhone', value: values.customerPhone },
+    { key: 'customerEmail', value: values.customerEmail },
     { key: 'branchName', value: values.branchName },
     { key: 'vehicleRegNo', value: values.vehicleRegNo },
     { key: 'vehicleModel', value: values.vehicleModel },
@@ -175,6 +184,7 @@ export function hasJobCardErrors(errors: JobCardFormErrors): boolean {
     Boolean(errors.promisedDeliveryDate) ||
     Boolean(errors.customerName) ||
     Boolean(errors.customerPhone) ||
+    Boolean(errors.customerEmail) ||
     Boolean(errors.branchName) ||
     Boolean(errors.vehicleRegNo) ||
     Boolean(errors.vehicleModel) ||

@@ -1,11 +1,14 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { LoginPage, type AuthenticatedUser } from '@/components/LoginPage'
 import { DashboardPage } from '@/components/dashboard/DashboardPage'
 import {
   clearAuthSession,
+  fetchCurrentUserApi,
   getStoredAuthSession,
   logoutApi,
 } from '@/lib/auth-api'
+import { purgeLegacyErpLocalStorage } from '@/lib/erp-storage'
+import { syncBrowserPath } from '@/lib/navigation'
 
 function getInitialUser(): AuthenticatedUser | null {
   const session = getStoredAuthSession()
@@ -22,10 +25,46 @@ function getInitialUser(): AuthenticatedUser | null {
 }
 
 function App() {
-  const [user, setUser] = useState<AuthenticatedUser | null>(() =>
-    getInitialUser(),
-  )
+  const [user, setUser] = useState<AuthenticatedUser | null>(() => {
+    purgeLegacyErpLocalStorage()
+    return getInitialUser()
+  })
   const [isSigningOut, setIsSigningOut] = useState(false)
+
+  useEffect(() => {
+    if (!user) {
+      syncBrowserPath('/login', 'replace')
+    }
+  }, [user])
+
+  useEffect(() => {
+    const token = user?.token
+    if (!token) return
+    let cancelled = false
+    fetchCurrentUserApi(token)
+      .then((dbUser) => {
+        if (cancelled) return
+        setUser((prev) =>
+          prev
+            ? {
+                ...prev,
+                id: dbUser.id ?? prev.id,
+                name: dbUser.name || prev.name,
+                email: dbUser.email || prev.email,
+                role: dbUser.role || prev.role,
+                branch: dbUser.branch || prev.branch,
+                allowedModules: dbUser.allowedModules ?? prev.allowedModules,
+              }
+            : prev,
+        )
+      })
+      .catch(() => {
+        // Ignore transient profile hydration errors
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [user?.token])
 
   const handleSignOut = async () => {
     if (isSigningOut) return
@@ -41,6 +80,7 @@ function App() {
     } finally {
       setIsSigningOut(false)
       setUser(null)
+      syncBrowserPath('/login', 'replace')
     }
   }
 

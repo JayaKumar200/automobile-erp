@@ -18,6 +18,7 @@ import type { VehicleRecord } from '@/types/vehicles'
 
 interface VehicleDetailPanelProps {
   vehicle: VehicleRecord
+  canTrackService?: boolean
   onToggleRcVerify: (vehicleId: string) => void
   onAdvanceServiceStage: (vehicleId: string) => void
   onToggleInspectionItem: (vehicleId: string, checkpointId: string) => void
@@ -25,6 +26,7 @@ interface VehicleDetailPanelProps {
 
 export function VehicleDetailPanel({
   vehicle,
+  canTrackService = false,
   onToggleRcVerify,
   onAdvanceServiceStage,
   onToggleInspectionItem,
@@ -94,8 +96,40 @@ export function VehicleDetailPanel({
               </span>{' '}
               <span className="text-muted-foreground">({vehicle.ownerPhone})</span>
             </p>
+            {vehicle.ownerEmail && (
+              <p className="text-xs text-muted-foreground">
+                {vehicle.ownerEmail}
+              </p>
+            )}
           </div>
         </div>
+
+        {(vehicle.billingAddress ||
+          vehicle.billingCity ||
+          vehicle.billingCountry ||
+          vehicle.billingPincode ||
+          vehicle.customerGstin) && (
+          <section className="rounded-lg border border-border/80 bg-muted/25 p-4">
+            <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+              Billing Address
+            </h3>
+            <p className="mt-1 text-sm text-foreground">
+              {[
+                vehicle.billingAddress,
+                vehicle.billingCity,
+                vehicle.billingCountry,
+                vehicle.billingPincode,
+              ]
+                .filter(Boolean)
+                .join(', ') || 'Address not provided'}
+            </p>
+            {vehicle.customerGstin && (
+              <p className="mt-1 text-xs text-muted-foreground">
+                GSTIN: {vehicle.customerGstin}
+              </p>
+            )}
+          </section>
+        )}
 
         {/* Technical Specs, Engine Number & RC Document Verification */}
         <dl className="grid grid-cols-2 gap-x-4 gap-y-3.5 text-xs sm:grid-cols-3">
@@ -168,7 +202,8 @@ export function VehicleDetailPanel({
           </div>
         </dl>
 
-        {/* Service Tracking & Inspection Tracking Buttons + Progress UI */}
+        {/* Service Tracking & Inspection Tracking Buttons + Progress UI (Service Manager only) */}
+        {canTrackService && (
         <div className="space-y-4 border-t border-border/80 pt-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap gap-2">
@@ -338,6 +373,7 @@ export function VehicleDetailPanel({
             </div>
           )}
         </div>
+        )}
 
       </CardContent>
     </Card>

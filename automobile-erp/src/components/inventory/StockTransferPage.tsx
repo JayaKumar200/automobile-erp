@@ -4,10 +4,12 @@ import {
   ArrowLeft,
   ArrowRightLeft,
   CheckCircle2,
+  PackageCheck,
   Plus,
   RotateCcw,
   Search,
 } from 'lucide-react'
+import { StockRequestsPanel } from '@/components/inventory/StockRequestsPanel'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -15,6 +17,13 @@ import { DataTablePagination } from '@/components/ui/data-table-pagination'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { SelectField } from '@/components/ui/select-field'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 import { Spinner } from '@/components/ui/spinner'
 import {
   Table,
@@ -25,6 +34,11 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { useDebounce } from '@/hooks/use-debounce'
+import {
+  EMPTY_SERVER_LIST,
+  useServerFilteredList,
+} from '@/hooks/use-server-filtered-list'
+import { buildListQuery } from '@/lib/list-query'
 import type {
   SparePartRecord,
   StockRequestRecord,
@@ -33,16 +47,30 @@ import type {
   TransferStatus,
 } from '@/types/spare-parts'
 
+export interface InventoryManagerOption {
+  name: string
+  email: string
+  branch: string
+}
+
 interface StockTransferPageProps {
   parts: SparePartRecord[]
   requests: StockRequestRecord[]
   transfers: StockTransferRecord[]
   inventoryManagers?: string[]
+  inventoryManagerUsers?: InventoryManagerOption[]
   availableBranches?: string[]
   preselectedRequest?: StockRequestRecord | null
   globalSearchQuery?: string
-  onConfirmTransfer: (values: StockTransferValues) => void
-  onUpdateTransferStatus: (transferId: string, status: TransferStatus) => void
+  onFilterTransfers: (query: string) => Promise<StockTransferRecord[]>
+  onFilterRequests: (query: string) => Promise<StockRequestRecord[]>
+  onConfirmTransfer: (values: StockTransferValues) => void | Promise<void>
+  onUpdateTransferStatus: (
+    transferId: string,
+    status: TransferStatus,
+  ) => void | Promise<void>
+  onApproveRequest?: (requestId: string) => void
+  onRejectRequest?: (requestId: string) => void
   onBackToInventory?: () => void
 }
 
@@ -54,6 +82,8 @@ function getTransferBadgeVariant(status: TransferStatus) {
       return 'warning'
     case 'Received':
       return 'success'
+    case 'Rejected':
+      return 'destructive'
   }
 }
 
@@ -62,13 +92,20 @@ export function StockTransferPage({
   requests,
   transfers,
   inventoryManagers = [],
+  inventoryManagerUsers = [],
   availableBranches = [],
   preselectedRequest,
   globalSearchQuery = '',
+  onFilterTransfers,
+  onFilterRequests,
   onConfirmTransfer,
   onUpdateTransferStatus,
+  onApproveRequest,
+  onRejectRequest,
   onBackToInventory,
 }: StockTransferPageProps) {
+  const [selectedRequestForForm, setSelectedRequestForForm] =
+    useState<StockRequestRecord | null>(preselectedRequest ?? null)
   const [showDispatchForm, setShowDispatchForm] = useState(
     Boolean(preselectedRequest),
   )
@@ -91,24 +128,14 @@ export function StockTransferPage({
     return Array.from(set)
   }, [availableBranches, transfers])
 
-  const filteredTransfers = useMemo(() => {
-    return transfers.filter((item) => {
-      const matchesQuery =
-        !effectiveSearch ||
-        item.id.toLowerCase().includes(effectiveSearch) ||
-        item.partName.toLowerCase().includes(effectiveSearch) ||
-        item.barcode.includes(effectiveSearch) ||
-        item.targetManager.toLowerCase().includes(effectiveSearch) ||
-        (item.requestId ?? '').toLowerCase().includes(effectiveSearch)
-
-      const matchesBranch =
-        branchFilter === 'All' || item.targetBranch === branchFilter
-      const matchesStatus =
-        statusFilter === 'All' || item.status === statusFilter
-
-      return matchesQuery && matchesBranch && matchesStatus
-    })
-  }, [transfers, effectiveSearch, branchFilter, statusFilter])
+  const filterQuery = buildListQuery({
+    search: effectiveSearch,
+    branch: branchFilter,
+    status: statusFilter,
+  })
+  const { items: filteredResults, error: filterError } =
+    useServerFilteredList(transfers, filterQuery, onFilterTransfers)
+  const filteredTransfers = filteredResults ?? EMPTY_SERVER_LIST
 
   const totalPages = Math.max(1, Math.ceil(filteredTransfers.length / pageSize))
   const safePage = Math.min(currentPage, totalPages)
@@ -121,8 +148,8 @@ export function StockTransferPage({
   const hasFilters =
     Boolean(searchInput) || branchFilter !== 'All' || statusFilter !== 'All'
 
-  const handleDispatchComplete = (values: StockTransferValues) => {
-    onConfirmTransfer(values)
+  const handleDispatchComplete = async (values: StockTransferValues) => {
+    await onConfirmTransfer(values)
     setShowDispatchForm(false)
     setCurrentPage(1)
     const part = parts.find((p) => p.id === values.partId)
@@ -133,6 +160,11 @@ export function StockTransferPage({
 
   return (
     <div className="flex flex-col gap-5">
+      {filterError && (
+        <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-2.5 text-sm text-rose-800">
+          {filterError}
+        </div>
+      )}
       {/* Page Header */}
       <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
         <div>
@@ -191,13 +223,17 @@ export function StockTransferPage({
       {/* Inline Stock Transfer Dispatch Form (Not a modal) */}
       {showDispatchForm && (
         <InlineTransferForm
-          key={preselectedRequest?.id ?? 'inline-transfer'}
+          key={selectedRequestForForm?.id ?? 'inline-transfer'}
           parts={parts}
           requests={requests}
           inventoryManagers={inventoryManagers}
+          inventoryManagerUsers={inventoryManagerUsers}
           availableBranches={branchOptions}
-          preselectedRequest={preselectedRequest}
-          onCancel={() => setShowDispatchForm(false)}
+          preselectedRequest={selectedRequestForForm}
+          onCancel={() => {
+            setShowDispatchForm(false)
+            setSelectedRequestForForm(null)
+          }}
           onSubmitTransfer={handleDispatchComplete}
         />
       )}
@@ -277,6 +313,7 @@ export function StockTransferPage({
               <option value="Dispatched">Dispatched</option>
               <option value="In Transit">In Transit</option>
               <option value="Received">Received</option>
+              <option value="Rejected">Rejected</option>
             </SelectField>
           </div>
         </CardHeader>
@@ -341,22 +378,39 @@ export function StockTransferPage({
                     </TableCell>
                     <TableCell className="whitespace-nowrap">
                       <Badge variant={getTransferBadgeVariant(trf.status)}>
-                        {trf.status}
+                        {trf.managerDecision === 'Accepted'
+                          ? 'Accepted'
+                          : trf.managerDecision === 'Rejected'
+                            ? 'Rejected'
+                            : trf.status}
                       </Badge>
+                      {trf.decisionNote && (
+                        <div className="mt-0.5 max-w-[180px] truncate text-[11px] text-muted-foreground">
+                          {trf.decisionNote}
+                        </div>
+                      )}
                     </TableCell>
                     <TableCell className="whitespace-nowrap text-right">
-                      {trf.status !== 'Received' ? (
+                      {trf.status === 'Rejected' ? (
+                        <span className="text-xs font-medium text-rose-700">
+                          Rejected by Manager
+                        </span>
+                      ) : trf.status !== 'Received' ? (
                         <Button
                           type="button"
-                          variant="outline"
-                          size="sm"
+                          variant="ghost"
+                          size="icon"
                           onClick={() => onUpdateTransferStatus(trf.id, 'Received')}
-                          className="h-8 px-2.5 text-xs"
+                          aria-label={`Mark transfer ${trf.id} received`}
+                          title="Mark as Received"
+                          className="size-8 text-[#175441] hover:bg-[#175441]/10 hover:text-[#175441]"
                         >
-                          Mark Received
+                          <PackageCheck className="size-4" aria-hidden="true" />
                         </Button>
                       ) : (
-                        <span className="text-xs text-muted-foreground">Completed</span>
+                        <span className="text-xs font-medium text-[#175441]">
+                          Accepted / Received
+                        </span>
                       )}
                     </TableCell>
                   </TableRow>
@@ -379,6 +433,26 @@ export function StockTransferPage({
           />
         </CardContent>
       </Card>
+
+      {/* Inventory Manager Stock Requests visible directly inside Transfer Stock */}
+      <StockRequestsPanel
+        requests={requests}
+        parts={parts}
+        onFilterRequests={onFilterRequests}
+        canManageApprovals={Boolean(onApproveRequest || onRejectRequest)}
+        onApprove={(id) => {
+          onApproveRequest?.(id)
+          setToast('Stock request approved — visible in Incoming Stock & ready for transfer.')
+        }}
+        onReject={(id) => {
+          onRejectRequest?.(id)
+          setToast('Stock request rejected.')
+        }}
+        onOpenTransferForRequest={(req) => {
+          setSelectedRequestForForm(req)
+          setShowDispatchForm(true)
+        }}
+      />
     </div>
   )
 }
@@ -387,16 +461,18 @@ interface InlineTransferFormProps {
   parts: SparePartRecord[]
   requests: StockRequestRecord[]
   inventoryManagers: string[]
+  inventoryManagerUsers: InventoryManagerOption[]
   availableBranches: string[]
   preselectedRequest?: StockRequestRecord | null
   onCancel: () => void
-  onSubmitTransfer: (values: StockTransferValues) => void
+  onSubmitTransfer: (values: StockTransferValues) => void | Promise<void>
 }
 
 function InlineTransferForm({
   parts,
   requests,
   inventoryManagers,
+  inventoryManagerUsers,
   availableBranches,
   preselectedRequest,
   onCancel,
@@ -406,14 +482,37 @@ function InlineTransferForm({
     (r) => r.status === 'Approved' || r.status === 'Pending',
   )
 
+  const managerOptions: InventoryManagerOption[] = (() => {
+    const map = new Map<string, InventoryManagerOption>()
+    for (const u of inventoryManagerUsers) {
+      map.set(u.name.toLowerCase(), u)
+    }
+    for (const name of inventoryManagers) {
+      if (!map.has(name.toLowerCase())) {
+        map.set(name.toLowerCase(), { name, email: '', branch: '' })
+      }
+    }
+    return Array.from(map.values())
+  })()
+
+  const initialManagerName =
+    preselectedRequest?.requestedBy.replace(/\s*\(.*?\)\s*$/, '') ??
+    managerOptions[0]?.name ??
+    ''
+  const initialManagerMatch = managerOptions.find(
+    (m) => m.name.toLowerCase() === initialManagerName.toLowerCase(),
+  )
+
   const [values, setValues] = useState<StockTransferValues>({
     requestId: preselectedRequest?.id ?? '',
     partId: preselectedRequest?.partId ?? parts[0]?.id ?? '',
-    targetManager:
-      preselectedRequest?.requestedBy.replace(/\s*\(.*?\)\s*$/, '') ??
-      inventoryManagers[0] ??
+    targetManager: initialManagerName,
+    targetManagerEmail: initialManagerMatch?.email ?? '',
+    targetBranch:
+      preselectedRequest?.targetBranch ??
+      initialManagerMatch?.branch ??
+      availableBranches[0] ??
       '',
-    targetBranch: preselectedRequest?.targetBranch ?? availableBranches[0] ?? '',
     quantity: preselectedRequest ? String(preselectedRequest.requestedQty) : '1',
     note: preselectedRequest?.reason ?? '',
   })
@@ -432,10 +531,15 @@ function InlineTransferForm({
     }
     const req = requests.find((r) => r.id === requestId)
     if (!req) return
+    const mgrName = req.requestedBy.replace(/\s*\(.*?\)\s*$/, '')
+    const matched = managerOptions.find(
+      (m) => m.name.toLowerCase() === mgrName.toLowerCase(),
+    )
     setValues({
       requestId: req.id,
       partId: req.partId,
-      targetManager: req.requestedBy.replace(/\s*\(.*?\)\s*$/, ''),
+      targetManager: mgrName,
+      targetManagerEmail: matched?.email ?? '',
       targetBranch: req.targetBranch,
       quantity: String(req.requestedQty),
       note: req.reason,
@@ -443,7 +547,7 @@ function InlineTransferForm({
     setError('')
   }
 
-  const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     setError('')
 
@@ -467,10 +571,15 @@ function InlineTransferForm({
     }
 
     setIsSubmitting(true)
-    window.setTimeout(() => {
+    try {
+      await onSubmitTransfer(values)
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Failed to dispatch stock transfer.',
+      )
+    } finally {
       setIsSubmitting(false)
-      onSubmitTransfer(values)
-    }, 300)
+    }
   }
 
   return (
@@ -487,7 +596,7 @@ function InlineTransferForm({
       </CardHeader>
 
       <CardContent>
-        <form onSubmit={handleSubmit} noValidate className="space-y-4">
+        <form onSubmit={(e) => void handleSubmit(e)} noValidate className="space-y-4">
           {error && (
             <p
               role="alert"
@@ -540,21 +649,41 @@ function InlineTransferForm({
 
             <div className="space-y-1.5">
               <Label htmlFor="st-mgr">Inventory Manager</Label>
-              <Input
-                id="st-mgr"
-                list="st-mgr-list"
-                placeholder="Enter inventory manager name"
+              <Select
                 value={values.targetManager}
-                onChange={(e) =>
-                  setValues((p) => ({ ...p, targetManager: e.target.value }))
-                }
-                disabled={isSubmitting}
-              />
-              <datalist id="st-mgr-list">
-                {inventoryManagers.map((mgr) => (
-                  <option key={mgr} value={mgr} />
-                ))}
-              </datalist>
+                disabled={isSubmitting || managerOptions.length === 0}
+                onValueChange={(nextName) => {
+                  const matched = managerOptions.find((m) => m.name === nextName)
+                  setValues((p) => ({
+                    ...p,
+                    targetManager: nextName,
+                    targetManagerEmail: matched?.email ?? '',
+                    targetBranch:
+                      matched?.branch && !p.requestId
+                        ? matched.branch
+                        : p.targetBranch,
+                  }))
+                  setError('')
+                }}
+              >
+                <SelectTrigger id="st-mgr" aria-label="Select Inventory Manager">
+                  <SelectValue
+                    placeholder={
+                      managerOptions.length === 0
+                        ? 'No active Inventory Manager in User Management'
+                        : 'Select Inventory Manager'
+                    }
+                  />
+                </SelectTrigger>
+                <SelectContent>
+                  {managerOptions.map((mgr) => (
+                    <SelectItem key={mgr.email || mgr.name} value={mgr.name}>
+                      {mgr.name}
+                      {mgr.email ? ` (${mgr.email})` : ''}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
 
             <div className="space-y-1.5">
